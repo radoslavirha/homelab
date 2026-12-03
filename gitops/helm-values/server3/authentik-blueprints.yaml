@@ -196,25 +196,34 @@ applications:
       - { cluster: server1, stage: production }
       - { stage: local }
 
-  # One application per knowledge base, for its role groups and nothing else: nobody logs in
-  # to it and no token is addressed to it, so the host is nominal like knowledge-base-api's.
-  # Tokens reach knowledge-base-api through `postman` (a person) or `knowledge-base-mcp` (the
-  # MCP server), whose `accesses` list these applications so their `roles` claim carries
-  # `knowledge-base-<id>.<level>`. knowledge-base-api config maps each level of KB <id> to
-  # `knowledge-base-<id>.<level>`.
+  # One application per knowledge base -- THE application of that knowledge base, for both
+  # ways in: knowledge-base-api's REST routes and the knowledge-base MCP server's endpoint
+  # (mcp.irha.cz/kb/<id>). One role set per knowledge base, whichever way a person comes in.
   #
-  # reader: search, read, status, conventions. editor: the write routes -- create a note, write
-  # or delete a document, each one commit to the knowledge base's repo. admin: reindex -- a full
-  # rebuild saturates server2's CPU and evicts Open WebUI's chat model, so it is its own rung.
-  # The API checks each level on its own (no hierarchy in code); the ladder is what puts the
-  # lower roles in the token.
+  #   - MCP endpoint: an OAuth resource server. MCP clients log in through
+  #     `knowledge-base-mcp-clients` below; its token's `aud` names this application in the
+  #     environment (knowledge-base-<id>-server1-production) and `roles` carries
+  #     knowledge-base-<id>.<level>. The MCP server's `mcpServers[].auth` checks both.
+  #   - REST: tokens from `postman` (a person) or `knowledge-base-mcp` (the MCP server itself)
+  #     are addressed to knowledge-base-api; they list this application in `accesses` only so
+  #     their `roles` claim carries knowledge-base-<id>.<level>, which knowledge-base-api maps
+  #     per knowledge base.
+  #
+  # Nobody logs in HERE, so the redirect derived from the host is nominal. The host is the MCP
+  # endpoint's public URL (apex tier), so the nominal values at least name the real resource.
+  #
+  # reader: search, read, list, status, conventions. editor: the write routes and tools --
+  # create a note, write or delete a document, each one commit to the knowledge base's repo.
+  # admin: reindex (REST only) -- a full rebuild saturates server2's CPU and evicts Open WebUI's
+  # chat model, so it is its own rung. Neither knowledge-base-api nor the MCP server has a
+  # hierarchy in code; the ladder is what puts the lower roles in the token.
   #
   # Members are added in the UI, like every other role group. The MCP server's service
   # account is the exception: it gets `editor` from its own `accesses` on knowledge-base-mcp.
   - name: knowledge-base-development
     title: Knowledge Base (development)
-    hostPrefix: apps
-    basePath: /knowledge-base-api/development
+    host: mcp.irha.cz
+    basePath: /kb/development
     roles:
       - name: admin
         inherits: editor
@@ -228,8 +237,8 @@ applications:
   - name: knowledge-base-loxone
     title: Knowledge Base (loxone)
     # Shaped exactly like knowledge-base-development above.
-    hostPrefix: apps
-    basePath: /knowledge-base-api/loxone
+    host: mcp.irha.cz
+    basePath: /kb/loxone
     roles:
       - name: admin
         inherits: editor
@@ -240,7 +249,12 @@ applications:
       - { cluster: server1, stage: production }
       - { stage: local }
 
+  # REMOVED -- replaced by knowledge-base-development above, which now serves the MCP endpoint
+  # too. Blueprints do not prune: `state: absent` deletes the Application, the provider and the
+  # role groups (with their memberships). Delete this entry, and knowledge-base-mcp-loxone's,
+  # once the apply has been confirmed (authentik-blueprints skill, "Remove -- two commits").
   - name: knowledge-base-mcp-development
+    state: absent
     title: Knowledge Base MCP (development)
     # The knowledge-base MCP server's /kb/development endpoint, as an OAuth resource server:
     # MCP clients present a token whose `aud` names this application. Nobody logs in HERE --
@@ -261,7 +275,9 @@ applications:
       - { cluster: server1, stage: production }
       - { stage: local }
 
+  # REMOVED -- replaced by knowledge-base-loxone above. See knowledge-base-mcp-development.
   - name: knowledge-base-mcp-loxone
+    state: absent
     title: Knowledge Base MCP (loxone)
     # The /kb/loxone endpoint, shaped exactly like knowledge-base-mcp-development above: an
     # OAuth resource server nobody logs in to, with a nominal redirect naming the real resource.
@@ -330,7 +346,9 @@ applications:
     # Public + PKCE, no secret -- Postman's shape. The client app is configured with
     # client_id `knowledge-base-mcp-clients` and asks for `openid profile email roles`: without
     # `profile` the `aud` is not widened to the endpoints' applications, without `roles` there is no role.
-    accesses: [knowledge-base-mcp-development, knowledge-base-mcp-loxone]
+    # One application per knowledge base, shared with knowledge-base-api's roles: the token's
+    # `aud` names knowledge-base-<id>-<env> for each, and `roles` carries knowledge-base-<id>.*.
+    accesses: [knowledge-base-development, knowledge-base-loxone]
     # Refresh tokens, unlike postman. These clients keep their tokens in Anthropic's cloud (Claude
     # on the web, desktop, phone) or in Claude Code, never in a page's JavaScript, and without a
     # refresh token every 30-minute access token expiry is a reconnect prompt. Needs the MCP
