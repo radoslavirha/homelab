@@ -9,6 +9,17 @@
 # The repository to index is never named here: the repo is public and the name is private.
 # It comes from OpenBao (githubRepositoryDevelopment, githubRepositoryLoxone below) and is rendered into the config.
 #
+# Each knowledge base maps its levels to its own Authentik application's roles
+# (knowledge-base-<id>.<level>, gitops/helm-values/server3/authentik-blueprints.yaml). The API
+# checks each level on its own -- READER reads, EDITOR writes, ADMIN reindexes -- and a caller
+# holding none of them gets 404 for that knowledge base. Every level is required, or the API
+# refuses to boot. Authentik's ladder puts the lower roles in the token, so an editor reads.
+# Callers: people through `postman`, and knowledge-base-mcp (editor in every knowledge base).
+#
+# `readers` is the old key, kept for one release: knowledge-base-api up to 0.7.3 requires it and
+# ignores `roles`; later versions ignore `readers` (the schema strips unknown keys). Remove it once
+# a version newer than 0.7.3 runs here.
+#
 # Embedding templates use single braces ({title}, {text}, {query}): the app fills them in,
 # and Go templates leave them alone. Changing a template or a model changes every vector —
 # add a new entry under embeddings.models instead of editing this one.
@@ -107,6 +118,11 @@ templates:
                   "source": "GIT",
                   "tsConfig": "english",
                   "models": ["embeddinggemma:300m"],
+                  "roles": {
+                      "READER": "knowledge-base-development.reader",
+                      "EDITOR": "knowledge-base-development.editor",
+                      "ADMIN": "knowledge-base-development.admin"
+                  },
                   "readers": ["knowledge-base-api.reader"],
                   "conventionsPath": "README.md",
                   "git": {
@@ -118,6 +134,11 @@ templates:
                   "source": "GIT",
                   "tsConfig": "english",
                   "models": ["embeddinggemma:300m"],
+                  "roles": {
+                      "READER": "knowledge-base-loxone.reader",
+                      "EDITOR": "knowledge-base-loxone.editor",
+                      "ADMIN": "knowledge-base-loxone.admin"
+                  },
                   "readers": ["knowledge-base-api.reader"],
                   "conventionsPath": "README.md",
                   "git": {

@@ -86,8 +86,34 @@ Adding an application or a role is a few lines of values; the chart produces the
 delete it. A removed or renamed group keeps its members, its bindings and the access they grant until
 someone deletes it in the Authentik UI.
 
-**Memberships are not in git.** The blueprint creates groups; who is in them is UI work, by design —
-user data does not belong in the repo.
+### Memberships
+
+**A role may carry its membership in git: `members`.** Absent, the group's members are whatever the
+UI made them — the blueprint never mentions `users`, so it never touches them. That is still every
+role that predates the key. Present, the list *is* the membership, in every environment of the
+application: the apply sets the group's users to exactly those usernames and drops anyone added in
+the UI. An empty list (`members: []`) empties the group.
+
+```yaml
+roles:
+  - name: admin
+    inherits: editor
+    members: [jdoe]
+  - name: editor
+    inherits: reader
+    members: [claude]
+  - name: reader
+    members: []
+```
+
+- **A username that does not exist fails the whole blueprint**, not one entry: `!Find` resolves it
+  to nothing and the group serializer rejects the entry (measured with the importer dry-run below:
+  `Invalid pk "None"`). Run the dry-run before pushing a new name.
+- **A device's service account is never listed.** Its own user entry, emitted after every group, sets
+  its groups from `accesses` in the same apply, so the transaction ends with it back in. The chart
+  refuses an `ak-…-client_credentials` name in `members`.
+- Usernames are the only user data this puts in git. The `knowledge-base-<id>` applications are the
+  first to use it.
 
 ## Token shape
 
@@ -169,7 +195,8 @@ grant. "Remove their access" means removing the *lowest* membership they hold, n
 | `qr-manager` | `qr-manager-ui` at `apps.<cluster>…/qr-manager` | admin → editor → reader | server1 × sandbox · production, + local |
 | `miot-bridge` | none — REST surface operated by hand | admin → editor → reader | server1 × sandbox · production, + local |
 | `interactive-map-feeder` | none — reads of public CHMU data | admin → editor → reader | server1 × sandbox · production, + local |
-| `knowledge-base-api` | none — REST at `api.server1.homelab.irha.cz/kb/knowledge-base`, LAN only; the host in the matrix is nominal | admin → editor → reader: reader searches and reads, editor writes (create a note, write or delete a document), admin reindexes | server1 production, + local |
+| `knowledge-base-api` | none — REST at `api.server1.homelab.irha.cz/kb/knowledge-base`, LAN only; the host in the matrix is nominal | admin → editor → reader. The **audience** callers' tokens carry; the API authorizes on no `knowledge-base-api.*` role — each knowledge base has its own application below | server1 production, + local |
+| `knowledge-base-development` · `knowledge-base-loxone` | none — role groups only, one application per knowledge base; nobody logs in and no token is addressed to it (host nominal). Reached through `postman` and `knowledge-base-mcp`, which list them in `accesses` | admin → editor → reader, `members` in git: reader searches and reads, editor writes (create a note, write or delete a document), admin reindexes. knowledge-base-api maps KB `<id>`'s `READER` / `EDITOR` / `ADMIN` to `knowledge-base-<id>.<level>` | server1 production, + local |
 | `knowledge-base-mcp-development` | none — the knowledge-base MCP server's `/kb/development` endpoint, an OAuth resource server; people log in through `knowledge-base-mcp-clients`, so the host in the matrix (`mcp.irha.cz/kb/development`) is nominal | `editor` → `reader` — **two rungs**: reader uses the read tools (search, read), editor is for write tools not built yet; no admin | server1 production, + local |
 | `knowledge-base-mcp-loxone` | none — the same server's `/kb/loxone` endpoint, shaped like `knowledge-base-mcp-development`; the host in the matrix (`mcp.irha.cz/kb/loxone`) is nominal | `editor` → `reader` — **two rungs**: reader uses the read tools (search, read), editor the write tools; no admin. Membership is by hand in the UI, like the development groups | server1 production, + local |
 | `homelab-dashboard` | `dashboard.server3.homelab.irha.cz` | admin → editor → reader | server3 production, + local |
@@ -182,7 +209,7 @@ grant. "Remove their access" means removing the *lowest* membership they hold, n
 | `postman` | none — a client, not an API | `user` (the access gate only) | one client, every environment |
 | `knowledge-base-mcp-clients` | none — `kind: client` shared by every MCP client app (Claude Code; Claude on the web, desktop and phone); one registration, so the MCP server trusts one issuer; `accesses` lists `knowledge-base-mcp-development` and `knowledge-base-mcp-loxone` | `user` (the access gate only) | one client: server1 production + local |
 | `interactive-map` | none — an ESP32, `kind: device` | none of its own; holds `interactive-map-feeder.reader` | one client: server1 production + local |
-| `knowledge-base-mcp` | none — the knowledge-base MCP server calling knowledge-base-api as itself, for every knowledge base it serves, `kind: device` (an MCP server may not pass its caller's token through) | none of its own; holds `knowledge-base-api.editor` | one client: server1 production + local |
+| `knowledge-base-mcp` | none — the knowledge-base MCP server calling knowledge-base-api as itself, for every knowledge base it serves, `kind: device` (an MCP server may not pass its caller's token through) | none of its own; holds `editor` on `knowledge-base-api` (for the `aud`) and on every `knowledge-base-<id>` it serves (what the API authorizes on) | one client: server1 production + local |
 | `longhorn` | `longhorn.<cluster>.homelab.irha.cz` — **`kind: proxy`**, see [Proxies](#proxies--uis-with-no-login-of-their-own) | `admin` (the access gate only) | server1 · server2 · server3, production |
 | `hubble` | `hubble.<cluster>.homelab.irha.cz` — **`kind: proxy`**, the Cilium flow UI in `kube-system` | `admin` (the access gate only) | server1 · server2 · server3, production |
 | `traefik` | `traefik.<cluster>.homelab.irha.cz` — **`kind: proxy`**, and the one guarded by an **IngressRoute** rather than an HTTPRoute | `admin` (the access gate only) | server1 · server2 · server3, production |
@@ -262,8 +289,9 @@ provider page in the UI and put it into that device's firmware.
 > The rejected alternative was OpenBao → ExternalSecret → the worker's environment → `!Env` in the
 > blueprint. It buys a secret recoverable without the database, and costs a KV path, an ExternalSecret
 > entry and an env var per device. Not worth it here: this instance's recovery unit is already the
-> Postgres backup plus `AUTHENTIK_SECRET_KEY`, and human group memberships are not in git either — a
-> rebuild without the database already means re-granting access by hand. **The cost of this choice:
+> Postgres backup plus `AUTHENTIK_SECRET_KEY`, and most human group memberships are not in git either
+> (only roles with `members` are) — a rebuild without the database already means re-granting that
+> access by hand. **The cost of this choice:
 > rebuild Authentik without its database and every device needs a new secret and a reflash.**
 
 **Token validity is `minutes=10`** by default (`deviceAccessTokenValidity`, overridable per device).
@@ -404,7 +432,7 @@ it serves nothing and *calls* the others. An application that declares `accesses
 ```yaml
   - name: postman
     title: Postman
-    accesses: [qr-manager, miot-bridge, interactive-map-feeder, homelab-dashboard, knowledge-base-api]
+    accesses: [qr-manager, miot-bridge, interactive-map-feeder, homelab-dashboard, knowledge-base-api, knowledge-base-development, knowledge-base-loxone]
     redirectUris:
       - https://oauth.pstmn.io/v1/callback
       - https://oauth.usebruno.com/callback

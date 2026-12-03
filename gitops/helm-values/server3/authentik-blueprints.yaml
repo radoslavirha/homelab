@@ -39,6 +39,11 @@
 # A bare string is still accepted and means a role with no parent. Ladders are per
 # application: `qr-manager.admin` implies nothing about `miot-bridge`.
 #
+# `members: [<username>, …]` on a role puts its membership in git: the apply sets the
+# group to exactly that list, in every environment of the application. Without the key
+# the group's members are left to the UI, as before. A username that does not exist
+# fails the WHOLE blueprint -- dry-run it first (docs/identity.md § Memberships).
+#
 # `kind` says what sort of client an entry is. It is OURS, not Authentik's `client_type`
 # (public/confidential), which is derived from it.
 #
@@ -173,8 +178,12 @@ applications:
     # No UI: the REST surface is served at api.<domain>/kb/knowledge-base, and no browser
     # logs in here. kind api needs a host to derive its redirect from, so this one is nominal --
     # like miot-bridge's and the feeder's, which serve no UI either. The application exists
-    # for its audience and its role groups: callers hold a token addressed to it, and the
-    # API checks `knowledge-base-api.*` roles (and each knowledge base's `readers`).
+    # for its audience: callers hold a token addressed to it. What a caller may do in a
+    # knowledge base is decided by that knowledge base's own application below
+    # (knowledge-base-development, knowledge-base-loxone); the API's config maps each KB's
+    # READER / EDITOR / ADMIN to those roles and names no `knowledge-base-api.*` role.
+    # The ladder stays: a device must name a role on every target in its `accesses`, and
+    # knowledge-base-mcp needs this application there for the `aud` the API checks.
     hostPrefix: apps
     basePath: /knowledge-base-api
     # reader: search, documents, status. editor: the write routes -- create a note, write or
@@ -187,6 +196,57 @@ applications:
         inherits: reader
       - name: reader
     # Production only: one index, one database. Sandbox would need a database of its own.
+    environments:
+      - { cluster: server1, stage: production }
+      - { stage: local }
+
+  # One application per knowledge base, for its role groups and nothing else: nobody logs in
+  # to it and no token is addressed to it, so the host is nominal like knowledge-base-api's.
+  # Tokens reach knowledge-base-api through `postman` (a person) or `knowledge-base-mcp` (the
+  # MCP server), whose `accesses` list these applications so their `roles` claim carries
+  # `knowledge-base-<id>.<level>`. knowledge-base-api config maps each level of KB <id> to
+  # `knowledge-base-<id>.<level>`.
+  #
+  # reader: search, read, status, conventions. editor: the write routes -- create a note, write
+  # or delete a document, each one commit to the knowledge base's repo. admin: reindex -- a full
+  # rebuild saturates server2's CPU and evicts Open WebUI's chat model, so it is its own rung.
+  # The API checks each level on its own (no hierarchy in code); the ladder is what puts the
+  # lower roles in the token.
+  #
+  # `members` is the membership, in git: the apply sets each group to exactly this list, in
+  # every environment below. The MCP server's service account is not listed -- it gets
+  # `editor` from its own `accesses` on knowledge-base-mcp.
+  - name: knowledge-base-development
+    title: Knowledge Base (development)
+    hostPrefix: apps
+    basePath: /knowledge-base-api/development
+    roles:
+      - name: admin
+        inherits: editor
+        members: [radoslav]
+      - name: editor
+        inherits: reader
+        members: [claude]
+      - name: reader
+        members: []
+    environments:
+      - { cluster: server1, stage: production }
+      - { stage: local }
+
+  - name: knowledge-base-loxone
+    title: Knowledge Base (loxone)
+    # Shaped exactly like knowledge-base-development above.
+    hostPrefix: apps
+    basePath: /knowledge-base-api/loxone
+    roles:
+      - name: admin
+        inherits: editor
+        members: [radoslav]
+      - name: editor
+        inherits: reader
+        members: [claude]
+      - name: reader
+        members: []
     environments:
       - { cluster: server1, stage: production }
       - { stage: local }
@@ -247,7 +307,9 @@ applications:
     #
     # Public client + PKCE means there is no secret, which is why this belongs in git with
     # the rest instead of in OpenBao.
-    accesses: [qr-manager, miot-bridge, interactive-map-feeder, homelab-dashboard, knowledge-base-api]
+    # knowledge-base-development and -loxone add no audience anyone checks; they are here for
+    # the `roles` claim knowledge-base-api authorizes each knowledge base on.
+    accesses: [qr-manager, miot-bridge, interactive-map-feeder, homelab-dashboard, knowledge-base-api, knowledge-base-development, knowledge-base-loxone]
     # The tools' hosted callbacks: Postman's (desktop app and web client alike), then
     # Bruno's. Same client, same token -- the tool only decides where the code lands.
     redirectUris:
@@ -588,8 +650,8 @@ applications:
   # An OpenBao -> ExternalSecret -> `!Env` chain was considered and dropped. It buys a
   # secret recoverable without the database and costs a KV path, an ExternalSecret entry
   # and an env var per device -- not worth it when this instance's recovery unit is already
-  # the Postgres backup plus AUTHENTIK_SECRET_KEY, and human group memberships are not in
-  # git either. The cost of that choice: rebuild Authentik without its database and every
+  # the Postgres backup plus AUTHENTIK_SECRET_KEY, and most human group memberships are not
+  # in git either (only roles with `members` are). The cost of that choice: rebuild Authentik without its database and every
   # device needs a new secret and a reflash.
   # ---------------------------------------------------------------------------------
 
@@ -631,6 +693,11 @@ applications:
     # this client only has to be allowed to carry the write through. Reindexing (admin)
     # stays with a human.
     #
+    # The grant is per knowledge base: knowledge-base-api authorizes KB <id> on
+    # `knowledge-base-<id>.*`, so every knowledge base the server serves is one access below.
+    # knowledge-base-api itself stays for the `aud` the API verifies; its role grants nothing
+    # there any more, but a device must name one.
+    #
     # Production for the in-cluster server, local for running it on a laptop -- one client,
     # one secret, one service account in both environments' editor groups. The secret is
     # read from the provider page; where the in-cluster server reads it from is in
@@ -640,6 +707,8 @@ applications:
     # expiry, not per call: every client_credentials request writes the service account row.
     accesses:
       - { app: knowledge-base-api, role: editor }
+      - { app: knowledge-base-development, role: editor }
+      - { app: knowledge-base-loxone, role: editor }
     environments:
       - { cluster: server1, stage: production }
       - { stage: local }

@@ -437,13 +437,36 @@ data:
       {{- $names := list }}
       {{- range $r := $app.roles }}
         {{- if kindIs "string" $r }}
-          {{- $roles = append $roles (dict "name" $r "inherits" "") }}
+          {{- $roles = append $roles (dict "name" $r "inherits" "" "hasMembers" false "members" (list)) }}
           {{- $names = append $names $r }}
         {{- else }}
           {{- if not $r.name }}
             {{- fail (printf "application %q has a role entry with no `name`" $app.name) }}
           {{- end }}
-          {{- $roles = append $roles (dict "name" $r.name "inherits" (default "" $r.inherits)) }}
+          {{- /* `members`: OPT-IN memberships in git. Absent, the group's members are left
+             exactly as Authentik has them (a blueprint does not touch a field it does not
+             mention), which is every role that predates the key. Present -- an empty list
+             included -- the list IS the membership: the apply sets the group's users to it
+             and removes anyone added in the UI. */}}
+          {{- if hasKey $r "members" }}
+            {{- if not (kindIs "slice" $r.members) }}
+              {{- fail (printf "application %q: role %q has `members` that is not a list of usernames" $app.name $r.name) }}
+            {{- end }}
+            {{- if ne (len $r.members) (len (uniq $r.members)) }}
+              {{- fail (printf "application %q: role %q lists a member twice" $app.name $r.name) }}
+            {{- end }}
+            {{- range $m := $r.members }}
+              {{- if not (kindIs "string" $m) }}
+                {{- fail (printf "application %q: role %q has a member that is not a username string: %v" $app.name $r.name $m) }}
+              {{- end }}
+              {{- if hasSuffix "-client_credentials" $m }}
+                {{- fail (printf "application %q: role %q lists the service account %q in `members`: a device's memberships come from its own `accesses`, and naming it here would be a second writer of the same membership" $app.name $r.name $m) }}
+              {{- end }}
+            {{- end }}
+            {{- $roles = append $roles (dict "name" $r.name "inherits" (default "" $r.inherits) "hasMembers" true "members" $r.members) }}
+          {{- else }}
+            {{- $roles = append $roles (dict "name" $r.name "inherits" (default "" $r.inherits) "hasMembers" false "members" (list)) }}
+          {{- end }}
           {{- $names = append $names $r.name }}
         {{- end }}
       {{- end }}
@@ -621,6 +644,24 @@ data:
             - !KeyOf grp-{{ $slug }}-{{ $role.inherits }}
         {{- else }}
           parents: []
+        {{- end }}
+        {{- if $role.hasMembers }}
+          {{- /* The role's `members`, in every environment of this application. `!Find`
+             resolves each username at apply time; a username that does not exist resolves
+             to nothing and fails the WHOLE blueprint, so a new name is checked with the
+             importer dry-run before it is pushed (docs/identity.md § Memberships).
+
+             A device's service account is not listed and is not removed: its own user
+             entry, emitted after every group, sets its groups from `accesses` in the same
+             apply, so the transaction always ends with it back in. */}}
+          {{- if $role.members }}
+          users:
+          {{- range $m := $role.members }}
+            - !Find [authentik_core.user, [username, {{ $m | quote }}]]
+          {{- end }}
+          {{- else }}
+          users: []
+          {{- end }}
         {{- end }}
         {{- end }}
         {{- /*
@@ -809,8 +850,8 @@ data:
           # `!Env` here. It buys a secret recoverable without the database, and it costs
           # a KV path, an ExternalSecret entry and an env var per device. It is not worth
           # it HERE because this instance's recovery unit is already the Postgres backup
-          # plus AUTHENTIK_SECRET_KEY: human group memberships are deliberately not in git
-          # either, so a rebuild without the database already means re-granting access by
+          # plus AUTHENTIK_SECRET_KEY: most human group memberships are not in git either
+          # (only roles with `members` are), so a rebuild without the database already means re-granting access by
           # hand. A device secret is the same class of fact.
           #
           # What that costs: rebuild Authentik WITHOUT its database and every device gets
@@ -1016,7 +1057,7 @@ data:
       # trusting this: if it differs by one character, Authentik silently creates a
       # SECOND, group-less user beside this one and the device gets a useless token.
       #
-      # Unlike a human's memberships -- deliberately not in git -- a service account is
+      # Unlike most human memberships -- in git only where a role has `members` -- a service account is
       # not a person, and its access is exactly as reviewable as the device it belongs to.
       - model: authentik_core.user
         id: sa-{{ $slug }}
