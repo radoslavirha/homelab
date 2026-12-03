@@ -38,11 +38,7 @@
 # and narrow individual routes to `admin`, instead of listing every role on every route.
 # A bare string is still accepted and means a role with no parent. Ladders are per
 # application: `qr-manager.admin` implies nothing about `miot-bridge`.
-#
-# `members: [<username>, …]` on a role puts its membership in git: the apply sets the
-# group to exactly that list, in every environment of the application. Without the key
-# the group's members are left to the UI, as before. A username that does not exist
-# fails the WHOLE blueprint -- dry-run it first (docs/identity.md § Memberships).
+
 #
 # `kind` says what sort of client an entry is. It is OURS, not Authentik's `client_type`
 # (public/confidential), which is derived from it.
@@ -213,9 +209,8 @@ applications:
   # The API checks each level on its own (no hierarchy in code); the ladder is what puts the
   # lower roles in the token.
   #
-  # `members` is the membership, in git: the apply sets each group to exactly this list, in
-  # every environment below. The MCP server's service account is not listed -- it gets
-  # `editor` from its own `accesses` on knowledge-base-mcp.
+  # Members are added in the UI, like every other role group. The MCP server's service
+  # account is the exception: it gets `editor` from its own `accesses` on knowledge-base-mcp.
   - name: knowledge-base-development
     title: Knowledge Base (development)
     hostPrefix: apps
@@ -223,12 +218,9 @@ applications:
     roles:
       - name: admin
         inherits: editor
-        members: [radoslav]
       - name: editor
         inherits: reader
-        members: [claude]
       - name: reader
-        members: []
     environments:
       - { cluster: server1, stage: production }
       - { stage: local }
@@ -241,12 +233,9 @@ applications:
     roles:
       - name: admin
         inherits: editor
-        members: [radoslav]
       - name: editor
         inherits: reader
-        members: [claude]
       - name: reader
-        members: []
     environments:
       - { cluster: server1, stage: production }
       - { stage: local }
@@ -650,8 +639,8 @@ applications:
   # An OpenBao -> ExternalSecret -> `!Env` chain was considered and dropped. It buys a
   # secret recoverable without the database and costs a KV path, an ExternalSecret entry
   # and an env var per device -- not worth it when this instance's recovery unit is already
-  # the Postgres backup plus AUTHENTIK_SECRET_KEY, and most human group memberships are not
-  # in git either (only roles with `members` are). The cost of that choice: rebuild Authentik without its database and every
+  # the Postgres backup plus AUTHENTIK_SECRET_KEY, and human group memberships are not in
+  # git either. The cost of that choice: rebuild Authentik without its database and every
   # device needs a new secret and a reflash.
   # ---------------------------------------------------------------------------------
 
