@@ -16,9 +16,10 @@
 #     the endpoint's application `knowledge-base-mcp-development` in this environment
 #     (aud knowledge-base-mcp-development-server1-production), role knowledge-base-mcp-development.reader or .editor.
 #     Same shape for each endpoint: knowledge-base-mcp-loxone for /loxone.
-#   - outbound, the server itself: `knowledge-base-mcp` (client_credentials, role
-#     knowledge-base-api.editor) on knowledge-base-api, for every knowledge base it serves. The
-#     caller's token is never forwarded.
+#   - outbound, the server itself: `knowledge-base-mcp` (client_credentials) on knowledge-base-api,
+#     holding knowledge-base-<id>.editor for every knowledge base it serves -- knowledge-base-api
+#     authorizes each knowledge base on its own roles. A knowledge base added here needs that
+#     access in the Authentik matrix too. The caller's token is never forwarded.
 #
 # knowledge-base-api is called in-cluster, at its ClusterIP Service in the same namespace
 # (NetworkPolicy.egress-knowledge-base-mcp.yaml / NetworkPolicy.ingress-knowledge-base-api.yaml).
