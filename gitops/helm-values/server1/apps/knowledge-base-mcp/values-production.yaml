@@ -27,7 +27,7 @@
 
 # Placeholder until the first release: the homelab-apps release workflow rewrites it.
 image:
-  tag: "0.10.2"
+  tag: "1.0.0"
 templates:
   config:
     secrets:
