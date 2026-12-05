@@ -125,8 +125,11 @@ templates:
                   },
                   "readers": ["knowledge-base-api.reader"],
                   "conventionsPath": "README.md",
+                  "okf": true,
                   "git": {
-                      "repository": {{ .secrets.githubRepositoryDevelopment | toJson }}
+                      "repository": {{ .secrets.githubRepositoryDevelopment | toJson }},
+                      "contentRoot": "content/",
+                      "mirrorRoot": "mirror/"
                   }
               },
               {
@@ -141,8 +144,10 @@ templates:
                   },
                   "readers": ["knowledge-base-api.reader"],
                   "conventionsPath": "README.md",
+                  "okf": true,
                   "git": {
-                      "repository": {{ .secrets.githubRepositoryLoxone | toJson }}
+                      "repository": {{ .secrets.githubRepositoryLoxone | toJson }},
+                      "contentRoot": "content/"
                   }
               }
           ],
