@@ -3,7 +3,7 @@
 # .app.* (name, group, component, pathName, containerPort, namespace, host).
 
 image:
-  tag: "0.16.15"
+  tag: "0.16.17"
 templates:
   config:
     content: |
