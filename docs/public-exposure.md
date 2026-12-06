@@ -1,3 +1,9 @@
+---
+type: guide
+description: How a homelab service is published to the internet, what must be true first, and how to verify or withdraw it.
+tags: [public-exposure, networking, traefik, cloudflare]
+---
+
 # Public exposure
 
 How a service in this homelab becomes reachable from the internet, and what must be true before

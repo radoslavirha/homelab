@@ -1,3 +1,9 @@
+---
+type: reference
+description: Devices, services, data flows, MQTT topics and InfluxDB buckets of the homelab IoT layer.
+tags: [iot, mqtt, influxdb, miot, loxone, provisioning]
+---
+
 # IoT Overview (Agent Reference)
 
 Focused summary of the IoT layer for agents. Skip to the section relevant to your task.

@@ -1,3 +1,9 @@
+---
+type: guide
+description: What app pods in the production and sandbox namespaces may reach under default-deny NetworkPolicy, and how to change it.
+tags: [networking, kubernetes]
+---
+
 # Network egress — what app pods are allowed to reach
 
 `production` and `sandbox` on **server1** run under a default-deny NetworkPolicy. Those are the

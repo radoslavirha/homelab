@@ -1,3 +1,9 @@
+---
+type: repository
+description: Personal Kubernetes homelab of three Talos Linux clusters, provisioned with Terraform and run by ArgoCD from git.
+tags: [kubernetes, iac, gitops, talos, argocd]
+---
+
 # homelab
 
 Personal Kubernetes homelab — three Talos Linux clusters managed as Infrastructure as Code.

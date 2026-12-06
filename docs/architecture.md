@@ -1,3 +1,9 @@
+---
+type: reference
+description: Cluster roles, technology stack, hostnames and the multi-cluster design decisions of the homelab.
+tags: [kubernetes, gitops, iac, networking, auth, observability, secrets, argocd, talos]
+---
+
 # Architecture
 
 Multi-cluster Kubernetes homelab: three Talos Linux nodes managed with a shared Terraform module library and a single GitOps repo.

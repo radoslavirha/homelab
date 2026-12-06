@@ -1,3 +1,9 @@
+---
+type: reference
+description: How Authentik models applications, roles and tokens for the homelab, and how to add apps, roles and users.
+tags: [auth, authentik, openbao, kubernetes]
+---
+
 # Identity and authorization
 
 Authentik is the homelab identity provider, serving `auth.irha.cz` from the server3 cluster. Every

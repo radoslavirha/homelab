@@ -1,3 +1,9 @@
+---
+type: reference
+description: Every OpenBao secret path the homelab uses, what each holds and how to seed and verify it.
+tags: [secrets, openbao, argocd, authentik, cloudflare, influxdb, mqtt, mongodb, postgres]
+---
+
 # Secrets Reference
 
 All application secrets are stored in OpenBao (KV v2, mount `secret`) on the **server3** cluster and synced to all clusters via External Secrets Operator (ESO).

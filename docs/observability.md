@@ -1,3 +1,9 @@
+---
+type: guide
+description: How the LGTM stack on server3 collects metrics, logs and traces from every cluster, and how apps send telemetry to it.
+tags: [observability, traefik, argocd, kubernetes]
+---
+
 # Observability
 
 Central LGTM stack deployed on **server3** only. Collects metrics, logs, and traces from all workloads via a single OpenTelemetry push endpoint. Grafana provides the unified query and dashboard UI.

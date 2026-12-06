@@ -1,3 +1,9 @@
+---
+type: guide
+description: Every command to provision the homelab clusters from zero, in order.
+tags: [iac, kubernetes, secrets, gitops, talos, openbao, argocd, authentik]
+---
+
 # Quick Start
 
 All commands to provision the homelab from zero. Fill in values marked `<like-this>`.

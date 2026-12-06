@@ -1,3 +1,9 @@
+---
+type: guide
+description: How PostSync provisioner Jobs mint datastore credentials through OpenBao, and how to add a consumer app.
+tags: [provisioning, secrets, openbao, influxdb, mqtt, mongodb, gitops]
+---
+
 # Dynamic Credential Provisioning
 
 This document describes the strategy for provisioning application-level credentials (tokens, users, passwords) for datastores — without any Terraform stage or manual UI clicks.

@@ -1,3 +1,9 @@
+---
+type: guide
+description: How the Terraform stages bootstrap each cluster, in order, with the module variables they take.
+tags: [iac, kubernetes, secrets, talos, openbao, argocd, longhorn]
+---
+
 # IaC Guide
 
 Terraform manages five stages for the **server3** cluster (bootstrap, platform, vault, apps, vault-config) and two stages for **server1** and **server2**.

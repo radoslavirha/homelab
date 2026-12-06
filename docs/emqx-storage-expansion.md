@@ -1,3 +1,9 @@
+---
+type: proposal
+description: Unscheduled design for expanding the EMQX broker's Longhorn storage, with options, procedure and rollback.
+tags: [storage, iot, mqtt, longhorn]
+---
+
 # EMQX storage expansion — spec
 
 **Status:** proposed, not scheduled. Nothing here has been applied.

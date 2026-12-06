@@ -1,3 +1,9 @@
+---
+type: agent-guide
+description: Rules, commands, access and task index for agents working in the homelab repository.
+tags: [agent-guidance, gitops, iac, kubernetes, argocd]
+---
+
 # Agent Guidelines — homelab
 
 Kubernetes homelab: three Talos Linux clusters, provisioned with Terraform (`iac/`) and run by ArgoCD
@@ -15,6 +21,7 @@ roadmap: [docs/architecture.md](docs/architecture.md).
 - Task index — which skill, rule or doc covers a task
 - Adding a third-party app · Adding a cluster
 - Terminology — `stage` and `apps` each mean three things
+- Doc frontmatter — the keys every doc starts with
 
 ## Agentic tooling
 
@@ -199,3 +206,15 @@ Two words are overloaded here. Qualify them every time.
 
 `apps` is all three at once: the Terraform `apps` stage installs ArgoCD on server3, the ArgoCD `apps`
 stage holds the custom apps on server1, and `homelab-apps` is the repo those apps come from.
+
+## Doc frontmatter
+
+`README.md`, `AGENTS.md` and every `docs/*.md` start with a YAML frontmatter block. Keep it when you
+edit a doc, and update `description` and `tags` when what the doc covers changes. A new doc gets one.
+
+- `type`: one of `repository` (root README), `agent-guide` (AGENTS.md), `component`, `reference`,
+  `guide`, `proposal`.
+- `description`: one sentence, what the doc covers today.
+- `tags`: lowercase kebab-case list, capabilities (`networking`, `secrets`) and systems (`argocd`,
+  `authentik`). Tag what the doc covers in a section of its own, not passing mentions.
+- `component`: the unit's name, only with `type: component`.
