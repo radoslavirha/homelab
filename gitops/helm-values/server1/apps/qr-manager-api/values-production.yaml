@@ -7,6 +7,10 @@
 # (gitops/k8s-manifests/server1/qr-manager-api/production/Middleware.addprefix-qr.yaml, which
 # explains the whole arrangement). Putting /r here as well would double it and break every
 # printed label.
+#
+# The migration Job (migrate up) applies migrations and creates indexes. The pod only checks:
+# migrations.mode VERIFY refuses to start while a migration is pending, and
+# mongodb.connectionOptions.autoIndex false stops mongoose building indexes at boot.
 
 image:
   tag: "0.11.0"
@@ -48,8 +52,12 @@ templates:
               "url": "{{ .vars.mongodb.url }}/{{ .secrets.mongodbDatabase }}",
               "connectionOptions": {
                   "user": "{{ .secrets.mongodbUsername }}",
-                  "pass": "{{ .secrets.mongodbPassword }}"
+                  "pass": "{{ .secrets.mongodbPassword }}",
+                  "autoIndex": false
               }
+          },
+          "migrations": {
+              "mode": "VERIFY"
           },
           "auth": {
               "IDP": {
