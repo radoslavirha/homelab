@@ -16,8 +16,8 @@
 
 image:
   tag: "0.11.0"
-# Runs the chart default, dist/cli.js migrate up. From 0.10.15 it is a no-op that logs
-# "No migrations yet." and exits 0. No database contact.
+# Runs the chart default, dist/cli.js migrate up: applies pending migrations, then creates the
+# declared indexes. Before the Deployment rolls (Sync hook, wave -1).
 migration:
   enabled: true
 # The qr-manager-ui origin for this stage (its HTTPRoute host). Only the origin differs per
