@@ -7,6 +7,10 @@
 # in its baseURL, but sandbox composes the chart's path-based route, where nothing adds the
 # prefix. Nothing is printed from sandbox — this only keeps the qrURL field truthful.
 #
+# The migration Job (migrate up) applies migrations and creates indexes. The pod only checks:
+# migrations.mode VERIFY refuses to start while a migration is pending, and
+# mongodb.connectionOptions.autoIndex false stops mongoose building indexes at boot.
+#
 # Probes, lifecycle and strategy live in values.yaml — they were staged here first and
 # promoted once a sandbox rollout had been watched.
 
@@ -50,8 +54,12 @@ templates:
               "url": "{{ .vars.mongodb.url }}/{{ .secrets.mongodbDatabase }}",
               "connectionOptions": {
                   "user": "{{ .secrets.mongodbUsername }}",
-                  "pass": "{{ .secrets.mongodbPassword }}"
+                  "pass": "{{ .secrets.mongodbPassword }}",
+                  "autoIndex": false
               }
+          },
+          "migrations": {
+              "mode": "VERIFY"
           },
           "auth": {
               "IDP": {
