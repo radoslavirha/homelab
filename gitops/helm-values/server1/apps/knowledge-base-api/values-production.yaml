@@ -22,6 +22,9 @@
 # Embedding templates use single braces ({title}, {text}, {query}): the app fills them in,
 # and Go templates leave them alone. Changing a template or a model changes every vector —
 # add a new entry under embeddings.models instead of editing this one.
+#
+# The migration Job (migrate up) applies migrations and runs the reconcilers. The pod only checks:
+# migrations.mode VERIFY refuses to start while a migration is pending or a reconciler finds drift.
 
 image:
   tag: "1.3.0"
@@ -96,6 +99,9 @@ templates:
               "user": "knowledge_base",
               "password": {{ .secrets.databasePassword | toJson }},
               "sslMode": "REQUIRE"
+          },
+          "migrations": {
+              "mode": "VERIFY"
           },
           "github": {
               "clientId": {{ .secrets.githubClientId | toJson }},
