@@ -25,7 +25,6 @@
 # knowledge-base-api is called in-cluster, at its ClusterIP Service in the same namespace
 # (NetworkPolicy.egress-knowledge-base-mcp.yaml / NetworkPolicy.ingress-knowledge-base-api.yaml).
 
-# Placeholder until the first release: the homelab-apps release workflow rewrites it.
 image:
   tag: "1.1.1"
 templates:
