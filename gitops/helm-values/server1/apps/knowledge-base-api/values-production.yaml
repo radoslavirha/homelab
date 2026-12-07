@@ -126,6 +126,7 @@ templates:
                   "readers": ["knowledge-base-api.reader"],
                   "conventionsPath": "README.md",
                   "okf": true,
+                  "layout": "OKF_V0_3",
                   "git": {
                       "repository": {{ .secrets.githubRepositoryDevelopment | toJson }},
                       "contentRoot": "content/",
@@ -145,6 +146,7 @@ templates:
                   "readers": ["knowledge-base-api.reader"],
                   "conventionsPath": "README.md",
                   "okf": true,
+                  "layout": "OKF_V0_3",
                   "git": {
                       "repository": {{ .secrets.githubRepositoryLoxone | toJson }},
                       "contentRoot": "content/"
