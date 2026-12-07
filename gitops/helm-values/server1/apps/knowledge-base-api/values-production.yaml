@@ -25,6 +25,10 @@
 
 image:
   tag: "1.3.0"
+# Runs the chart default, dist/cli.js migrate up: applies pending migrations, then runs the
+# reconcilers (embedding columns, HNSW indexes). Before the Deployment rolls (Sync hook, wave -1).
+migration:
+  enabled: true
 templates:
   config:
     # Read from OpenBao by the chart's ExternalSecret; the template reads .secrets.<name>.
