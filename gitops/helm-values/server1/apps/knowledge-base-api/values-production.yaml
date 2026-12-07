@@ -15,6 +15,9 @@
 # holding none of them gets 404 for that knowledge base. Every level is required, or the API
 # refuses to boot. Authentik's ladder puts the lower roles in the token, so an editor reads.
 # Callers: people through `postman`, and knowledge-base-mcp (editor in every knowledge base).
+# Both issuers below share one audience, knowledge-base-api-<cluster>-<namespace>: the API is one
+# resource for every knowledge base. knowledge-base-mcp's endpoints instead use each knowledge
+# base's application as audience (one resource per endpoint); the roles are the same.
 #
 # Embedding templates use single braces ({title}, {text}, {query}): the app fills them in,
 # and Go templates leave them alone. Changing a template or a model changes every vector —
