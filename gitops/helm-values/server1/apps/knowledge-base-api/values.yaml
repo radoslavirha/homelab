@@ -90,7 +90,8 @@ ingress:
   enabled: true
   serviceRef: http
   pathName: kb/knowledge-base
-# Boot budget: 5s × 24 = 120s, which includes the schema migrations run at startup.
+# Boot budget: 5s × 24 = 120s. Startup only verifies the schema (migrations.mode VERIFY in
+# production); the migration Job applies migrations before the Deployment rolls.
 # Liveness and readiness stay suppressed until this passes, which is the modern
 # replacement for initialDelaySeconds guesswork.
 startupProbe:
