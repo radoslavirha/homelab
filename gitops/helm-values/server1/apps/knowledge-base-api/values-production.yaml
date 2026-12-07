@@ -16,15 +16,10 @@
 # refuses to boot. Authentik's ladder puts the lower roles in the token, so an editor reads.
 # Callers: people through `postman`, and knowledge-base-mcp (editor in every knowledge base).
 #
-# `readers` is the old key, kept for one release: knowledge-base-api up to 0.7.3 requires it and
-# ignores `roles`; later versions ignore `readers` (the schema strips unknown keys). Remove it once
-# a version newer than 0.7.3 runs here.
-#
 # Embedding templates use single braces ({title}, {text}, {query}): the app fills them in,
 # and Go templates leave them alone. Changing a template or a model changes every vector —
 # add a new entry under embeddings.models instead of editing this one.
 
-# Placeholder until the first release: the homelab-apps release workflow rewrites it.
 image:
   tag: "1.2.0"
 templates:
@@ -123,7 +118,6 @@ templates:
                       "EDITOR": "knowledge-base-development.editor",
                       "ADMIN": "knowledge-base-development.admin"
                   },
-                  "readers": ["knowledge-base-api.reader"],
                   "conventionsPath": "README.md",
                   "layout": "OKF_V0_3",
                   "git": {
@@ -142,7 +136,6 @@ templates:
                       "EDITOR": "knowledge-base-loxone.editor",
                       "ADMIN": "knowledge-base-loxone.admin"
                   },
-                  "readers": ["knowledge-base-api.reader"],
                   "conventionsPath": "README.md",
                   "layout": "OKF_V0_3",
                   "git": {
