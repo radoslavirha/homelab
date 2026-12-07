@@ -24,7 +24,7 @@
 # add a new entry under embeddings.models instead of editing this one.
 
 image:
-  tag: "1.2.1"
+  tag: "1.3.0"
 templates:
   config:
     # Read from OpenBao by the chart's ExternalSecret; the template reads .secrets.<name>.
