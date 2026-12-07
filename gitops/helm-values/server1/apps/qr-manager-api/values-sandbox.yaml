@@ -15,7 +15,7 @@
 # promoted once a sandbox rollout had been watched.
 
 image:
-  tag: "0.11.0"
+  tag: "0.12.0"
 # Runs the chart default, dist/cli.js migrate up: applies pending migrations, then creates the
 # declared indexes. Before the Deployment rolls (Sync hook, wave -1).
 migration:
