@@ -11,7 +11,7 @@
 # promoted once a sandbox rollout had been watched.
 
 image:
-  tag: "0.10.16"
+  tag: "0.11.0"
 # Runs the chart default, dist/cli.js migrate up. From 0.10.15 it is a no-op that logs
 # "No migrations yet." and exits 0. No database contact.
 migration:
