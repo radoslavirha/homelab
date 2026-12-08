@@ -3,7 +3,7 @@
 # .app.* (name, group, component, pathName, containerPort, namespace, host), and .secrets.* from secrets: below.
 
 image:
-  tag: "0.31.1"
+  tag: "0.31.2"
 # Runs the chart default, dist/cli.js migrate up, before the Deployment rolls (Sync hook, wave -1).
 # miot has no migrations and no index reconciler yet, so for now the Job applies nothing.
 # Indexes are still built by the server at boot through mongoose autoIndex, which stays on.

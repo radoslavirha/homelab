@@ -13,7 +13,7 @@
 # mongodb.connectionOptions.autoIndex false stops mongoose building indexes at boot.
 
 image:
-  tag: "0.12.2"
+  tag: "0.12.3"
 # Runs the chart default, dist/cli.js migrate up: applies pending migrations, then creates the
 # declared indexes. Before the Deployment rolls (Sync hook, wave -1).
 migration:
