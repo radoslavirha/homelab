@@ -64,6 +64,9 @@ templates:
                   "pass": "{{ .secrets.mongodbPassword }}"
               }
           },
+          "migrations": {
+              "mode": "VERIFY"
+          },
           "externalApis": {
               "MIOT_SPEC": {
                   "baseURL": "https://miot-spec.org/miot-spec-v2",
