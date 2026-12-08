@@ -6,7 +6,7 @@
 # promoted once a sandbox rollout had been watched.
 
 image:
-  tag: "0.31.0"
+  tag: "0.31.1"
 # Runs the chart default, dist/cli.js migrate up, before the Deployment rolls (Sync hook, wave -1).
 # miot has no migrations and no index reconciler yet, so for now the Job applies nothing.
 # Indexes are still built by the server at boot through mongoose autoIndex, which stays on.
