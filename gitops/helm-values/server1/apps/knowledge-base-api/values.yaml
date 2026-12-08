@@ -90,8 +90,12 @@ ingress:
   enabled: true
   serviceRef: http
   pathName: kb/knowledge-base
-# Boot budget: 5s × 24 = 120s. Startup only verifies the schema (migrations.mode VERIFY in
-# production); the migration Job applies migrations before the Deployment rolls.
+# Boot budget: 5s × 9 = 45s, about 3× the measured boot. Startup only verifies the schema
+# (migrations.mode VERIFY in production); the migration Job applies migrations before the
+# Deployment rolls. Measured 2026-12-07 (1.3.0, kubelet "Container started" event to the
+# app's "is ready!" log line): 14-16s over four pods, VERIFY or not; the startup probe failed
+# 2-3 times before passing. Nearly all of it is Node loading modules before the first log
+# line; the Ts.ED bootstrap itself, schema check included, is under 2s.
 # Liveness and readiness stay suppressed until this passes, which is the modern
 # replacement for initialDelaySeconds guesswork.
 startupProbe:
@@ -99,7 +103,7 @@ startupProbe:
     path: /health/live
     port: http
   periodSeconds: 5
-  failureThreshold: 24
+  failureThreshold: 9
   timeoutSeconds: 2
 # Shallow by design — /health/live never touches the check registry.
 livenessProbe:
