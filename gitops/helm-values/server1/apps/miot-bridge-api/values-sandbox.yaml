@@ -7,6 +7,13 @@
 
 image:
   tag: "0.31.0"
+# Runs the chart default, dist/cli.js migrate up, before the Deployment rolls (Sync hook, wave -1).
+# miot has no migrations and no index reconciler yet, so for now the Job applies nothing.
+# Indexes are still built by the server at boot through mongoose autoIndex, which stays on.
+# Later: add a MongoIndexReconciler over miot's models in homelab-apps (as qr-manager-api has),
+# then set "autoIndex": false in connectionOptions, so this Job builds indexes and VERIFY checks them.
+migration:
+  enabled: true
 templates:
   config:
     # Read from OpenBao by the chart's ExternalSecret; the template reads .secrets.<name>.
