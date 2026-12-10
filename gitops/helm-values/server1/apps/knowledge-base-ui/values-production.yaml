@@ -6,7 +6,7 @@ image:
   # The first homelab-apps release of knowledge-base-ui. Until it is published, this
   # tag and its config-validator image do not exist and the pod cannot pull. Later
   # releases bump it here (homelab-apps ui/knowledge-base-ui/deploy.json).
-  tag: "0.2.0"
+  tag: "0.2.1"
 templates:
   config:
     # One shared Authentik client, `knowledge-base-ui` (kind: client, no cluster or
