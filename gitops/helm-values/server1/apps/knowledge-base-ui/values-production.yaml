@@ -1,0 +1,33 @@
+# knowledge-base-ui — production overrides
+# Template variables: .vars.* from ../vars/common.yaml + ../vars/production.yaml, chart built-ins
+# .app.* (name, group, component, pathName, containerPort, namespace, host).
+
+image:
+  # The first homelab-apps release of knowledge-base-ui. Until it is published, this
+  # tag and its config-validator image do not exist and the pod cannot pull. Later
+  # releases bump it here (homelab-apps ui/knowledge-base-ui/deploy.json).
+  tag: "0.2.0"
+templates:
+  config:
+    # One shared Authentik client, `knowledge-base-ui` (kind: client, no cluster or
+    # namespace in its slug), unlike qr-manager's per-environment clients. Its tokens
+    # carry the knowledge-base-api audience, which that API trusts.
+    #
+    # postLogoutRedirectUri is required by the UI's schema, but a client-kind
+    # blueprint registers no post-logout URI, so Authentik ends the session on its
+    # own page instead of returning here.
+    #
+    # Renders to: https://apps.server1.homelab.irha.cz/knowledge-base, calling
+    # https://api.server1.homelab.irha.cz/kb/knowledge-base.
+    content: |
+      {
+          "apiBaseURL": "{{ .vars.protocol }}://api.{{ .vars.domain }}/kb/knowledge-base",
+          "basePath": "/knowledge-base",
+          "auth": {
+              "issuer": "https://auth.irha.cz/application/o/knowledge-base-ui/",
+              "clientId": "knowledge-base-ui",
+              "scope": "openid profile email roles",
+              "redirectUri": "{{ .vars.protocol }}://{{ .app.host }}/{{ .app.pathName }}/callback",
+              "postLogoutRedirectUri": "{{ .vars.protocol }}://{{ .app.host }}/{{ .app.pathName }}/"
+          }
+      }

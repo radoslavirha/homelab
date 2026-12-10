@@ -1,5 +1,5 @@
 # knowledge-base-api — shared base values
-# Env-specific: image.tag, templates.config (content + secrets) → values-production.yaml.
+# Env-specific: image.tag, templates.config (content + secrets), ingress.cors.allowOrigins → values-production.yaml.
 # Production only (see the ApplicationSet). A LAN route like the other APIs' (ingress below);
 # in-cluster callers use the ClusterIP Service directly.
 
@@ -90,6 +90,14 @@ ingress:
   enabled: true
   serviceRef: http
   pathName: kb/knowledge-base
+  # knowledge-base-ui calls this API from its own origin, so Traefik answers the CORS preflight.
+  # allowOrigins is per environment, in values-<env>.yaml. The UI only reads (GET with a Bearer
+  # header, never cookies), so methods, headers and credentials stay at that.
+  cors:
+    allowMethods: [GET, OPTIONS]
+    allowHeaders: [Authorization]
+    maxAge: 600
+    allowCredentials: false
 # Boot budget: 5s × 9 = 45s, about 3× the measured boot. Startup only verifies the schema
 # (migrations.mode VERIFY in production); the migration Job applies migrations before the
 # Deployment rolls. Measured 2026-12-07 (1.3.0, kubelet "Container started" event to the

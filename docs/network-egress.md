@@ -105,6 +105,7 @@ every namespace. Verified working in all four namespaces; a `curl --cacert /ca/c
 | `knowledge-base-mcp` — the MCP server (production only) | `knowledge-base-api` pods, in-cluster | TCP 4000 | `NetworkPolicy.egress-knowledge-base-mcp.yaml` |
 | `knowledge-base-mcp` | Alloy (OTLP) | TCP 4318 | same |
 | `qr-manager-ui` | *(nothing)* | — | static SPA; DNS and internet only, from the namespace-wide rules |
+| `knowledge-base-ui` (production only) | *(nothing)* | — | static SPA, as `qr-manager-ui`; the browser calls knowledge-base-api, not the pod |
 
 ### Ingress
 

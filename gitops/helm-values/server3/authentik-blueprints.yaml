@@ -374,7 +374,7 @@ applications:
     title: Knowledge Base UI
     kind: client
     # The browser UI (homelab-apps ui/knowledge-base-ui) showing the cross-KB link graph, calling
-    # knowledge-base-api's REST routes. A client, not an api: it has no host of its own yet, and
+    # knowledge-base-api's REST routes. A client, not an api: it serves no API of its own, and
     # what it needs is a token addressed to knowledge-base-api. Its own client rather than reusing
     # postman (a browser-held token would reach every API in every environment) or
     # knowledge-base-mcp-clients (refresh tokens, which must never live in a page's JavaScript).
@@ -384,9 +384,12 @@ applications:
     # `roles` claim knowledge-base-api authorizes each knowledge base on -- so a new knowledge
     # base is one more entry here, as on postman and knowledge-base-mcp-clients.
     accesses: [knowledge-base-api, knowledge-base-development, knowledge-base-loxone]
-    # Matched strictly, port included. The local dev server (vite, port 5175) and its /callback
-    # route. The deployed UI's URI is added when the UI is deployed.
+    # Matched strictly, port included: the deployed UI (server1 production, path
+    # /knowledge-base) and the local dev server (vite, port 5175), each with its /callback route.
+    # No post-logout URI: kind client registers none, so Authentik ends the session on its own
+    # page instead of returning to the UI.
     redirectUris:
+      - https://apps.server1.homelab.irha.cz/knowledge-base/callback
       - http://localhost:5175/callback
     # The access gate, as on postman: `knowledge-base-ui-user`. Membership means "may use the UI";
     # what it shows still comes from each knowledge base's own role groups.
