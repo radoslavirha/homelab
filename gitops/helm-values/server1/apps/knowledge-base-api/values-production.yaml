@@ -27,7 +27,7 @@
 # migrations.mode VERIFY refuses to start while a migration is pending or a reconciler finds drift.
 
 image:
-  tag: "1.8.1"
+  tag: "1.8.2"
 # The knowledge-base-ui origin (its HTTPRoute host). The rest of ingress.cors is in values.yaml.
 ingress:
   cors:
