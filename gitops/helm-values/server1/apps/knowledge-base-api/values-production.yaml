@@ -28,6 +28,11 @@
 
 image:
   tag: "1.8.0"
+# The knowledge-base-ui origin (its HTTPRoute host). The rest of ingress.cors is in values.yaml.
+ingress:
+  cors:
+    allowOrigins:
+      - https://apps.server1.homelab.irha.cz
 # Runs the chart default, dist/cli.js migrate up: applies pending migrations, then runs the
 # reconcilers (embedding columns, HNSW indexes). Before the Deployment rolls (Sync hook, wave -1).
 migration:

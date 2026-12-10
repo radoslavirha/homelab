@@ -1,0 +1,51 @@
+# knowledge-base-ui — ApplicationSet (server1 × production only)
+# Chart: gitops/helm-charts/app/ (path-based, no publishing)
+# Production only, like knowledge-base-api: the UI reads that API, which has no sandbox.
+# A sandbox UI would have nothing to call. Adding one later is an element here plus
+# values-sandbox.yaml and a sandbox Authentik client.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: knowledge-base-ui
+  namespace: argocd
+spec:
+  generators:
+    - matrix:
+        generators:
+          - list:
+              elements:
+                - cluster: server1
+                  clusterServer: https://192.168.1.200:6443
+          - list:
+              elements:
+                - env: production
+  template:
+    metadata:
+      name: knowledge-base-ui-{{cluster}}-{{env}}
+    spec:
+      project: default
+      sources:
+        - repoURL: https://github.com/radoslavirha/homelab
+          targetRevision: HEAD
+          path: gitops/helm-charts/app
+          helm:
+            releaseName: knowledge-base-ui
+            valueFiles:
+              - $values/gitops/helm-values/server1/apps/knowledge-base-ui/values.yaml
+              - $values/gitops/helm-values/server1/apps/knowledge-base-ui/values-{{env}}.yaml
+              # Every template variable (vars:) is in a file, so whoever edits a config can find it.
+              # Loaded last: an app file cannot shadow a variable by accident.
+              - $values/gitops/helm-values/server1/apps/vars/common.yaml
+              - $values/gitops/helm-values/server1/apps/vars/{{env}}.yaml
+        - repoURL: https://github.com/radoslavirha/homelab
+          targetRevision: HEAD
+          ref: values
+      destination:
+        server: '{{clusterServer}}'
+        namespace: '{{env}}'
+      syncPolicy:
+        syncOptions:
+          - CreateNamespace=true
+        automated:
+          selfHeal: true
+          prune: true
