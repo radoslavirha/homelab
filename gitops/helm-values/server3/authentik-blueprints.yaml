@@ -362,6 +362,8 @@ applications:
       # blank). Their OAuth runs in Anthropic's cloud, which sends the code here; Anthropic's
       # connector docs name this one URI for all three.
       - https://claude.ai/api/mcp/auth_callback
+      # VS Code / GitHub Copilot: loopback on its fixed port, root path, 127.0.0.1 not localhost.
+      - http://127.0.0.1:33418/
     # The access gate, as on postman: `knowledge-base-mcp-clients-user`. Membership means "may
     # hold this token"; what it may do still comes from each endpoint application's own role group.
     roles:
