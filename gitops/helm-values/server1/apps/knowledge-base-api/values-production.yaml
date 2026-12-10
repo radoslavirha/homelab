@@ -184,6 +184,16 @@ templates:
                               "source": "jwks",
                               "uri": "https://auth.irha.cz/application/o/postman/jwks/"
                           }
+                      },
+                      {
+                          "name": "knowledge-base-ui",
+                          "issuer": "https://auth.irha.cz/application/o/knowledge-base-ui/",
+                          "audience": "knowledge-base-api-{{ .vars.cluster }}-{{ .app.namespace }}",
+                          "subjectKind": "human",
+                          "key": {
+                              "source": "jwks",
+                              "uri": "https://auth.irha.cz/application/o/knowledge-base-ui/jwks/"
+                          }
                       }
                   ]
               }
