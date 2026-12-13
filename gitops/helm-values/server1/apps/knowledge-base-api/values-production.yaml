@@ -136,12 +136,8 @@ templates:
                       "EDITOR": "knowledge-base-development.editor",
                       "ADMIN": "knowledge-base-development.admin"
                   },
-                  "conventionsPath": "README.md",
-                  "layout": "OKF_V0_3",
                   "git": {
-                      "repository": {{ .secrets.githubRepositoryDevelopment | toJson }},
-                      "contentRoot": "content/",
-                      "mirrorRoot": "mirror/"
+                      "repository": {{ .secrets.githubRepositoryDevelopment | toJson }}
                   }
               },
               {
@@ -154,11 +150,8 @@ templates:
                       "EDITOR": "knowledge-base-loxone.editor",
                       "ADMIN": "knowledge-base-loxone.admin"
                   },
-                  "conventionsPath": "README.md",
-                  "layout": "OKF_V0_3",
                   "git": {
-                      "repository": {{ .secrets.githubRepositoryLoxone | toJson }},
-                      "contentRoot": "content/"
+                      "repository": {{ .secrets.githubRepositoryLoxone | toJson }}
                   }
               }
           ],
