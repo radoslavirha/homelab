@@ -143,6 +143,10 @@ blueprints:
 # about the image.
 postgresql:
   enabled: true
+  # Held on bookworm: chart 2026.8.7 defaults to trixie, whose newer glibc would change the
+  # collation under the existing indexes. Moving means a REINDEX, as a change of its own.
+  image:
+    tag: "17.11-bookworm"
   auth:
     username: authentik
     database: authentik

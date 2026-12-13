@@ -43,7 +43,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: proxy
-          image: ghcr.io/goauthentik/proxy:2026.8.1
+          image: ghcr.io/goauthentik/proxy:2026.8.7
           env:
             # API + websocket to Authentik on server3, over the LAN via its Traefik — the same path
             # this cluster's ExternalSecrets already take to OpenBao.

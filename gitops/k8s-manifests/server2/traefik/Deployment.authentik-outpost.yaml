@@ -47,7 +47,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: proxy
-          image: ghcr.io/goauthentik/proxy:2026.8.1
+          image: ghcr.io/goauthentik/proxy:2026.8.7
           env:
             # API + websocket to Authentik: auth.irha.cz over the LAN to server3's Traefik,
             # the same path ESO takes to OpenBao.
