@@ -354,6 +354,10 @@ applications:
     # refresh token every 30-minute access token expiry is a reconnect prompt. Needs the MCP
     # server to advertise `offline_access` in its scopes (homelab-apps), or clients never ask for it.
     refreshToken: true
+    # For `claude-ci`, the service account of the agents that run in CI: nobody is there to log
+    # in, so it gets its token with an app password. Same client, so same issuer, and it uses the
+    # same MCP endpoints as people. docs/identity.md § The CI user `claude-ci`.
+    clientCredentials: true
     # Matched strictly, port included.
     redirectUris:
       # Claude Code. It picks a random loopback port unless pinned (--callback-port 33418).

@@ -127,7 +127,8 @@ data:
 
       api     (default)  Serves a host. A human's browser logs in. Public + PKCE.
       client             A human drives it, and it calls other applications' APIs
-                         (Postman). Public + PKCE, `accesses`, `redirectUris`.
+                         (Postman). Public + PKCE, `accesses`, `redirectUris`. With
+                         `clientCredentials: true` a service account may use it too.
       device             A machine. No browser, no human. Confidential +
                          client_credentials, `accesses` carrying an explicit role,
                          a blueprint-declared service account, no redirect URIs.
@@ -296,6 +297,9 @@ data:
       {{- end }}
       {{- if and $a.refreshToken (ne $kind "client") }}
         {{- fail (printf "application %q sets `refreshToken: true` but is kind %q: only kind client can opt in -- api serves a browser SPA that must not hold a long-lived credential, a device renews with client_credentials, and a proxy's session is Authentik's own" $a.name $kind) }}
+      {{- end }}
+      {{- if and $a.clientCredentials (ne $kind "client") }}
+        {{- fail (printf "application %q sets `clientCredentials: true` but is kind %q: only kind client can opt in -- on an api it would let an app password stand in for the login page, a device has the grant already, and a proxy's grants are Authentik's own" $a.name $kind) }}
       {{- end }}
       {{- if eq $kind "api" }}
         {{- if $a.accesses }}
@@ -865,6 +869,20 @@ data:
             # actually return the token. Revocation: disable the user, or drop them from the
             # gate group -- the next refresh is refused.
             {{- end }}
+          {{- end }}
+          {{- if $app.clientCredentials }}
+            # Opted in with `clientCredentials: true` (kind client only), for a service account
+            # that has no browser to log in with. It sends its username and an app password to
+            # the token endpoint and gets a token of the same issuer, audience and roles mapping
+            # as a person's.
+            #
+            # No flow runs, so no MFA: the app password is the whole credential. That holds for
+            # EVERY user in the gate group, since anyone there may create an app password.
+            #
+            # A public client is no hole here. Without a username Authentik falls back to the
+            # provider's own generated secret, which nobody is handed, and to a user in no
+            # group, which the gate group's binding refuses.
+            - client_credentials
           {{- end }}
         {{- end }}
         {{- if not $isDevice }}
