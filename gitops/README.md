@@ -19,9 +19,15 @@ Nothing reconciles `ArgoCD.yaml` and `Bootstrap.yaml` themselves: a change to on
 ## Sync waves
 
 Each Root App carries an `argocd.argoproj.io/sync-wave` annotation, and ArgoCD waits for every Root App of a wave to be
-**Healthy** before it starts the next one. That needs the Lua health check for the Application CRD in
-[argocd.yaml](helm-values/server3/argocd.yaml): without it, waves would only order the *creation* of the children, not
-their readiness ([ArgoCD upgrade notes](https://argo-cd.readthedocs.io/en/stable/operator-manual/upgrading/1.7-1.8)).
+**Healthy** before it starts the next one. What that waits for depends on what the Root App holds:
+
+- **Applications** (the Root Apps under `roots/server3/`): their workloads. That needs the Lua health check for the
+  Application CRD in [argocd.yaml](helm-values/server3/argocd.yaml)
+  ([ArgoCD upgrade notes](https://argo-cd.readthedocs.io/en/stable/operator-manual/upgrading/1.7-1.8)).
+- **ApplicationSets** (all the others): only that each has generated its Applications, not that those run. An
+  ApplicationSet that names a cluster ArgoCD does not know is Degraded and stops the waves.
+
+So the table gives the order of *creation*; what an app still misses then, its retries bring in.
 
 | Wave | Root App | Why this wave |
 |------|----------|---------------|
@@ -40,9 +46,10 @@ their readiness ([ArgoCD upgrade notes](https://argo-cd.readthedocs.io/en/stable
 
 ### Inside a stage and inside an app
 
-- Applications of one stage are ordered the same way where one needs another: cert-manager after ESO, the PostgreSQL
-  cluster after its operator's CRDs, and Telegraf after the provisioner Jobs of InfluxDB2 and EMQX, whose credentials it
-  uses.
+- Inside a stage only `iot-infra` comes first, because its ApplicationSet carries the annotation. On the `template` of an
+  ApplicationSet it orders nothing: the controller creates those Applications, no Root App syncs them. cert-manager, the
+  PostgreSQL cluster and Telegraf have it there, and get what they need from ESO, the operator and the provisioner Jobs
+  through retries.
 - In raw manifests, what a pod mounts comes first (`ExternalSecret`, `ConfigMap`: negative or `0`), and what needs CRDs or
   a running app comes last (`HTTPRoute`, `ClusterSecretStore`, `ClusterIssuer`: `100`). `200` comes after
   even those: the OpenBao and Authentik routes, and the OIDC secrets of Mealie and Open WebUI, whose key is copied from

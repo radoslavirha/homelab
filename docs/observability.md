@@ -632,7 +632,7 @@ Prerequisites before the `RootObservability` waves sync:
 
 1. Seed Grafana admin secret: `bao kv put secret/server3/grafana admin-user=admin admin-password=<…>` (see [secrets.md](secrets.md)).
 2. Seed shared OTLP bearer token: `bao kv put secret/otel-gateway/auth-token token=$(openssl rand -base64 32 | tr -d '=+/')`. server1/server2 k8s-monitoring reads this path via ESO into the `otel-auth-token` secret; server3 does not need it. Their ESO policies must include a read grant for `secret/otel-gateway/*` (see [quickstart.md](quickstart.md)).
-3. Ensure `RootGateway` (wave 2) has finished — Traefik is up so HTTPRoutes bind.
+3. Traefik runs on the cluster, so HTTPRoutes bind. A finished `RootGateway` (wave 2) does not prove it ([sync waves](../gitops/README.md#sync-waves)).
 
 After that, `RootObservability` and `server3/RootObservability` sync automatically in wave 3 via `Bootstrap.yaml`. No standalone applies.
 

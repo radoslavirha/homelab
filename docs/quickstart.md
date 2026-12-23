@@ -70,7 +70,7 @@ kubectl --context admin@server3 exec -n openbao openbao-0 -- bao operator unseal
 kubectl --context admin@server3 exec -n openbao openbao-0 -- bao operator unseal <key-2>
 kubectl --context admin@server3 exec -n openbao openbao-0 -- bao operator unseal <key-3>
 
-# Connect. The port-forward stays open until step 6.
+# Connect. The port-forward stays open through step 6.
 kubectl --context admin@server3 port-forward -n openbao svc/openbao 8200:8200 &
 export BAO_ADDR=http://127.0.0.1:8200
 bao login <root-token>
@@ -149,13 +149,31 @@ kubectl --context admin@server3 apply -f gitops/argocd-manifests/Bootstrap.yaml
 kubectl --context admin@server3 get applications -n argocd -w
 ```
 
-A wave waits until the one before it is Healthy. According to the manifests two things cannot become Healthy yet on a
-build from zero (read from the manifests, never tried):
+**On a build from zero** the waves stop in three places. Read from the manifests and ArgoCD's health checks, never tried:
 
-- **Wave 2:** Traefik's Application holds the Authentik outpost of the cluster, which needs
-  `secret/server3/authentik-outpost`. Authentik creates that token, but starts in wave 3. If it stops there, apply
-  `gitops/argocd-manifests/roots/server3/RootIdentity.yaml` by hand and seed the token once the blueprint has landed.
-- **Wave 3:** Grafana mounts the InfluxDB token that a Job on server1 writes. Waves 4 and 5 wait until server1 runs.
+- **Wave 1 needs server1 and server2 registered.** An ApplicationSet that names a cluster ArgoCD does not know is
+  Degraded, and the next wave does not start. Run steps 1–5 of [both clusters](#server1-server2-or-a-new-cluster) before
+  `Bootstrap.yaml`. The hostnames of server3 do not work yet, so go through port-forwards: for OpenBao the one from
+  step 3, with `BAO_ADDR=http://127.0.0.1:8200`; for ArgoCD these flags on each `argocd` command, without a hostname:
+
+  ```bash
+  argocd login --username admin \
+    --port-forward --port-forward-namespace argocd --kube-context admin@server3 --plaintext
+  ```
+
+- **Wave 2 needs `secret/server3/authentik-outpost`.** The outpost is part of Traefik's Application and its
+  `ExternalSecret` comes first, so Traefik waits for it, and the OpenBao route of the same wave waits for Traefik.
+  Authentik creates the token, but starts in wave 3. Start it by hand, then seed the token of every cluster
+  ([secrets.md](secrets.md)):
+
+  ```bash
+  kubectl --context admin@server3 apply -f gitops/argocd-manifests/roots/server3/RootIdentity.yaml
+  # The UI, until auth.irha.cz works: http://127.0.0.1:9000
+  kubectl --context admin@server3 port-forward -n authentik svc/authentik-server 9000:80
+  ```
+
+- **Wave 3 needs step 7.** Grafana mounts the InfluxDB token that a Job on server1 writes to OpenBao, and the role of that
+  Job comes from step 7. Waves 4 and 5 wait for Grafana.
 
 ### Step 7 — OpenBao configuration (after Authentik is up)
 
@@ -174,12 +192,15 @@ bao login -method=userpass username=<username>
 export VAULT_TOKEN=$(cat ~/.vault-token)
 ```
 
-Seed what exists only now, with the commands in [secrets.md](secrets.md): `secret/server3/openbao` and
-`secret/server3/authentik-outpost`. Then:
+Seed what exists only now, with the commands in [secrets.md](secrets.md): `secret/server3/openbao`, and
+`secret/server3/authentik-outpost` if step 6 did not. Then:
 
 ```bash
 (cd iac/clusters/server3/vault-config && terraform init && terraform plan && terraform apply)
 ```
+
+The stage also creates the role of server1's provisioner Jobs, on the mount `kubernetes-server1`. Until step 3 of server1
+has created that mount, the apply ends in an error on this role.
 
 Add yourself to `openbao-server3-production-admin` in Authentik and log in on
 `https://vault.server3.homelab.irha.cz/ui/` with the method **OIDC**. More: [identity.md](identity.md#openbao).
@@ -188,7 +209,8 @@ Add yourself to `openbao-server3-production-admin` in Authentik and log in on
 
 ## Server1, server2 or a new cluster
 
-Run all steps for each cluster. Server3 must be fully operational first.
+Run all steps for each cluster. Server3 must be fully operational first, except on a build from zero: there step 6 of
+server3 says when.
 
 ### A new cluster only — its files
 
@@ -293,7 +315,8 @@ POLICY
 
 There is no provisioner token to mint: the Jobs log in with Kubernetes auth, like ESO. Their role is Terraform,
 `kubernetes_provisioner_roles` in `iac/clusters/server3/vault-config/main.tf`. It sits on the mount created above, so
-apply that stage again now, as in step 7 of server3. A cluster without provisioner Jobs needs no role.
+apply that stage again now, as in step 7 of server3. On a build from zero step 7 is still to come and does it. A cluster
+without provisioner Jobs needs no role.
 
 ### Step 4 — Seed the cluster's secrets
 
@@ -303,7 +326,7 @@ Every cluster:
 
 - `secret/<cluster>/cert-manager`
 - `secret/<cluster>/external-dns`
-- `secret/<cluster>/authentik-outpost`
+- `secret/<cluster>/authentik-outpost`, once Authentik is up: it creates the token
 
 server1 only:
 
@@ -341,8 +364,10 @@ server1 and server2 are in the ApplicationSets already. For a new cluster add an
 ```
 
 A cluster with the platform and nothing else is in all of `infra/`, `observability/` and `dashboards/` under
-`gitops/argocd-manifests/apps/`, and in `gateway/ExternalDNS.yaml` and `gateway/Traefik.yaml`. Every other ApplicationSet
-is for a workload that runs on one cluster.
+`gitops/argocd-manifests/apps/`, and in `gateway/ExternalDNS.yaml` and `gateway/Traefik.yaml`. Add it to
+`gateway/Cloudflared.yaml` only if it publishes a name to the internet: that needs a tunnel and
+`secret/<cluster>/cloudflared` ([public-exposure.md](public-exposure.md)). Every other ApplicationSet is for a workload
+that runs on one cluster.
 
 Commit and push. ArgoCD creates one Application per ApplicationSet; no Root App is applied again.
 

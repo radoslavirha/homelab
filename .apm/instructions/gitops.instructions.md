@@ -11,8 +11,9 @@ applyTo: "gitops/argocd-manifests/**,gitops/k8s-manifests/**,gitops/helm-values/
   then `Bootstrap.yaml` (meta App-of-Apps over `roots/`, `directory.recurse: true`).
 - **Nothing reconciles `ArgoCD.yaml`.** No Application sources that directory and Terraform ignores
   its body. A change to it goes out with `kubectl -n argocd apply -f` by hand.
-- Root Applications are ordered by `argocd.argoproj.io/sync-wave`, and a wave waits until the apps of the
-  one before are healthy. Which wave holds what, and why: `gitops/README.md`. Keep that table right.
+- Root Applications are ordered by `argocd.argoproj.io/sync-wave`, and a wave waits until the Root
+  Apps of the one before are Healthy: for ApplicationSets that means generated, not running. Which wave holds what, and
+  why: `gitops/README.md`. Keep that table right.
 - Each Root discovers ApplicationSets in `gitops/argocd-manifests/apps/<ArgoCD stage>/`. Each uses a
   list generator with one `{cluster, clusterServer}` element per cluster; the chart version is
   `targetRevision` in the template. server3-only singletons live in `gitops/argocd-manifests/server3/apps/`.

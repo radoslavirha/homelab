@@ -1,5 +1,5 @@
 lockfile_version: '1'
-generated_at: '2026-12-23T19:56:14.514661+00:00'
+generated_at: '2026-12-23T20:02:52.169948+00:00'
 apm_version: 0.28.0
 dependencies: []
 deployments:
@@ -110,7 +110,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:c8c08018261bd012186f30fed38e4c58c44fcdbefd92aae9cd077d7d609abbc2
+  content_hash: sha256:feaa03031aca97ba8765dc661d6f9b0f0d7e622fda787351d9034ec4ecfc0c58
 - kind: project-relative
   target: claude
   value: .claude/rules/iac.md
@@ -294,7 +294,7 @@ local_deployed_file_hashes:
   .claude/rules/app-chart.md: sha256:00043995101a0656efa4ab0e8d6cc6e8b49b6a0da1c8268cfb8bb9c30067a168
   .claude/rules/authentik.md: sha256:a780414d527696be69e4f631d500638f4c371e05903725526b3aedff533b3b41
   .claude/rules/docs.md: sha256:6f57a9e5155fa99ca221179708d50e41b2635c164e6027a169dc10502dfa7b37
-  .claude/rules/gitops.md: sha256:c8c08018261bd012186f30fed38e4c58c44fcdbefd92aae9cd077d7d609abbc2
+  .claude/rules/gitops.md: sha256:feaa03031aca97ba8765dc661d6f9b0f0d7e622fda787351d9034ec4ecfc0c58
   .claude/rules/iac.md: sha256:b4cd28c4724cf6f396939563c2d9e4f1b62bec623fee16b2a4c21b44f1c089f9
   .claude/rules/observability.md: sha256:3141267d11c33000f0310a199ecdd67dc1d825fff103f63e8dd3a0b280411d63
   .claude/skills/authentik-blueprints/SKILL.md: sha256:35c0302ad98416b6fa6681ce066be436933bccd1c5ec60d1df73bf1f45701568
