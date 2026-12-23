@@ -15,11 +15,7 @@ Policies: `gitops/k8s-manifests/server1/network-policies/<environment>/`.
 ## Prerequisites
 
 - CLIs: `kubectl`, `git`. `hubble` is **not** needed locally — it runs inside the Cilium agent pod.
-- `KUBECONFIG` must hold both server1 and server3; every command names `--context`:
-  ```bash
-  export KUBECONFIG=iac/clusters/server1/credentials/kubeconfig:iac/clusters/server3/credentials/kubeconfig
-  kubectl config get-contexts -o name     # want: admin@server1, admin@server3
-  ```
+- `KUBECONFIG` with server1 and server3 in it; every command names `--context` (AGENTS.md § Access).
 - `exec ds/cilium` reaches the right agent only because server1 is a single node. On more nodes,
   exec into the agent on the node running the target pod.
 
@@ -125,7 +121,8 @@ commit until both pass.
 ### 5. Sandbox first, then production
 
 The Applications are **manual-sync** on purpose — `selfHeal` would undo the emergency rollback.
-A push deploys nothing until you sync. After pushing, sync sandbox **once**. These Applications are
+A push deploys nothing until you sync. Wait about 3 minutes after the
+push, or the sync can still take the previous commit, then sync sandbox **once**. These Applications are
 single-source, so the singular `revision` is right here; a multi-source app needs `revisions[]`
 (AGENTS.md § Commands):
 
@@ -134,11 +131,11 @@ kubectl --context admin@server3 -n argocd patch app network-policies-server1-san
   --type merge -p '{"operation":{"sync":{"revision":"HEAD"}}}'
 ```
 
-Then confirm it took your commit, not a cached one:
+Then confirm it took your commit:
 
 ```bash
 kubectl --context admin@server3 -n argocd get app network-policies-server1-sandbox \
-  -o jsonpath='{.status.sync.revision}{"  "}{.status.operationState.phase}{"\n"}'
+  -o jsonpath='{.status.operationState.syncResult.revision}{"  "}{.status.operationState.phase}{"\n"}'
 git rev-parse origin/main
 ```
 

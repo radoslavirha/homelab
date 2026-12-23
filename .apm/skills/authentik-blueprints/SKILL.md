@@ -39,7 +39,7 @@ Blueprint change:
 - [ ] 2. Renders cleanly (helm template)
 - [ ] 3. Hardening/onboarding touched? Importer.validate() says VALID: True
 - [ ] 4. Diff shown to the operator, committed, pushed
-- [ ] 5. authentik-server3 hard-refreshed and synced once
+- [ ] 5. authentik-server3 synced: syncResult.revisions names the commit
 - [ ] 6. Applied: last_applied moved AND the objects exist
 - [ ] 7. Members added to the new groups in the UI (not in git)
 ```
@@ -77,7 +77,8 @@ or an unresolved `!Find`. If the change touches `hardening` or `onboarding`, run
 `VALID: True` with no warnings. Two lines decide whether anyone can log in at all: the order-15 deny
 stage must keep ≥ 1 policy bound, and the MFA chooser must not be empty.
 
-**5. Deploy.** Pushing is not deploying. Hard refresh, then sync **once**. `authentik-server3` is
+**5. Deploy.** ArgoCD syncs the push by itself, within about 10 minutes. Wait for it. Only when it must be
+faster, and never within about 3 minutes of the push: hard refresh, then sync **once**. `authentik-server3` is
 multi-source (the Authentik chart, then three sources from this repo), so the sync names one revision
 per source: the chart's pinned version, then your commit. With `"revision":"HEAD"` only the first
 attempt runs at HEAD; the retries fall back to the last-synced commits and can "succeed" without your
@@ -94,7 +95,8 @@ kubectl --context admin@server3 -n argocd patch application authentik-server3 --
   -p "{\"operation\":{\"sync\":{\"revisions\":$REVS}}}"
 ```
 
-Then `status.sync.revisions` must list the same commit for every homelab source.
+Either way `status.operationState.syncResult.revisions` must then name your commit, or a later one, for every
+homelab source. `status.sync.revisions` can lag right after a manual sync.
 
 **6. Confirm it applied — this is a loop.** Authentik applies blueprints on a cron
 (`blueprints_discovery` at `57 * * * *`) and only when the file hash changed, so the wait is up to an

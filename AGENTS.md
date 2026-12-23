@@ -1,51 +1,21 @@
 ---
 type: agent-guide
-description: Rules, commands, access and task index for agents working in the homelab repository.
+description: Rules, commands, checks, cluster access and task index for agents working in the homelab repository.
 tags: [agent-guidance, gitops, iac, kubernetes, argocd]
 ---
 
 # Agent Guidelines — homelab
 
 Kubernetes homelab: three Talos Linux clusters, provisioned with Terraform (`iac/`) and run by ArgoCD
-from git (`gitops/`). Cluster overview: [README.md](README.md). Decisions, technology stack table and
-roadmap: [docs/architecture.md](docs/architecture.md).
-
-## Contents
-
-- Agentic tooling — where skills and rules live, and how to write them
-- Clusters — what runs where
-- Operating rules — git, not commands; what needs asking
-- Commands — run freely / intended writes / ask first
-- Access — kubeconfig, talosconfig, ArgoCD
-- Backups — what exists and what it does not cover
-- Task index — which skill, rule or doc covers a task
-- Adding a third-party app · Adding a cluster
-- Terminology — `stage` and `apps` each mean three things
-- Doc frontmatter — the keys every doc starts with
+from git (`gitops/`). Cluster overview: [README.md](README.md). Decisions and their reasons:
+[docs/architecture.md](docs/architecture.md).
 
 ## Agentic tooling
 
-All skills, instructions and agents live in `.apm/` and nowhere else:
-
-```
-.apm/
-  skills/<name>/SKILL.md                on-demand procedures; references/, scripts/, evals/ beside it
-  instructions/<name>.instructions.md   path-scoped rules; `applyTo:` globs say when they load
-  agents/<name>.agent.md                (none yet)
-```
-
-- `apm install` deploys them: skills to `.claude/skills/`, instructions to `.claude/rules/` with
-  `applyTo` converted to `paths:`, so a rule loads only when a matching file is read. **Never edit the
-  deployed copies in `.claude/` or `.github/`** — the next install overwrites them. `.github/workflows/`
-  is ordinary CI and fine to edit. Do not modify `apm.yml`.
-- An edit to `.apm/` is not live until `apm install` runs, and running it is the operator's call.
-  `apm audit` reports drift between `.apm/` and the deployed copies.
-- Writing or changing a skill: follow
-  [Anthropic's skill best practices](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices).
-  In this repo that means: SKILL.md under 500 lines; references one level deep from SKILL.md; a
-  `## Contents` list at the top of any reference file over 100 lines; prerequisites (CLIs, kubeconfig)
-  stated up front; a copyable checklist for multi-step procedures; a validate → fix → repeat loop for
-  anything that can break; `evals/evals.json` with at least three scenarios.
+`.apm/` is the source of all skills (`skills/<name>/SKILL.md`) and path-scoped rules
+(`instructions/<name>.instructions.md`, loaded when a file matching `applyTo` is read). `apm install`
+deploys them to `.claude/`; running it is the operator's call, and until then an edit is not live. Never
+edit the deployed copies: the next install overwrites them. Do not modify `apm.yml`. `apm audit` reports drift.
 
 ## Clusters
 
@@ -75,10 +45,12 @@ All skills, instructions and agents live in `.apm/` and nowhere else:
    not that telemetry, traffic or data flows. Two k8s-monitoring bugs once sat green for hours while
    collecting nothing. Verify by querying the data — `count by (cluster) (kube_pod_status_phase)`, the
    Loki label `k8s_cluster_name` — or run the `probe-traffic` skill.
-7. **`Synced` can be stale.** A values-only commit hits a stale multi-source cache and reads `Synced`
-   while serving the old values, and a change reaching only a PostSync hook Job never shows
-   `OutOfSync` at all. Compare the app's `status.sync.revision(s)` with `git rev-parse origin/main`;
-   if they differ, hard refresh, then sync once.
+7. **`Synced` does not say which commit.** ArgoCD deploys a push by itself, a values-only change
+   included: wait for it, up to about 10 minutes. Only when it must be faster: one hard refresh, then one
+   sync, never within about 3 minutes of the push: such a sync was reverted to the previous commit twice.
+   What was deployed is in `status.operationState.syncResult.revisions` (`revision` for a single-source
+   app); it keeps an older commit when later ones do not change the app. `status.sync.revisions` can lag
+   right after a manual sync. A change that reaches only a PostSync hook Job never shows `OutOfSync`: sync it.
 8. **One hard refresh is not contained.** It invalidates the repo cache for the whole `repoURL`, so
    every app tracking `HEAD` with unsynced commits behind it reconciles at once — on 2026-09-06 a
    refresh meant for one app synced nine. Before refreshing, `git log` from the revision the apps report.
@@ -91,7 +63,7 @@ All skills, instructions and agents live in `.apm/` and nowhere else:
 terraform plan | validate | output
 kubectl get | describe | logs
 talosctl health | logs <service> | get disks
-kubectl -n argocd get applications            # ArgoCD state lives in the Application CRs
+kubectl --context admin@server3 -n argocd get applications   # ArgoCD state lives in the Application CRs
 git status | diff | log
 ```
 
@@ -99,11 +71,12 @@ git status | diff | log
 
 ```bash
 terraform apply -auto-approve                 # version bumps and config changes
-kubectl rollout restart deploy/<name>
-kubectl -n argocd annotate application <name> argocd.argoproj.io/refresh=hard --overwrite
-kubectl -n argocd patch application <name> --type merge \
+kubectl --context admin@<cluster> -n <ns> rollout restart deploy/<name>
+kubectl --context admin@server3 -n argocd annotate application <name> argocd.argoproj.io/refresh=hard --overwrite
+kubectl --context admin@server3 -n argocd patch application <name> --type merge \
   -p '{"operation":{"sync":{"revision":"HEAD"}}}'            # sync — once (single-source app)
-kubectl -n argocd patch application <name> --type merge -p '{"operation": null}'   # clear a stuck sync
+kubectl --context admin@server3 -n argocd patch application <name> --type merge \
+  -p '{"operation": null}'                                      # clear a stuck sync
 ```
 
 A **multi-source** app (every custom app, most Helm apps) needs `"revisions":["<sha>","<sha>",…]`, one
@@ -121,23 +94,27 @@ kubectl delete <resource>
 rm -rf, or any deletion of credentials
 ```
 
+## Checks
+
+| For | Command |
+|-----|---------|
+| Docs | `bash scripts/check-docs.sh` |
+| One chart | `helm lint gitops/helm-charts/app --values gitops/helm-charts/app/ci/lint-values.yaml` and `helm unittest gitops/helm-charts/app`; one test file: add `-f tests/migration_test.yaml`. CI's versions are in [helm-chart-ci.yaml](.github/workflows/helm-chart-ci.yaml) |
+| Terraform, without applying or reading state | in the folder of the stage: `terraform init -backend=false -input=false`, then `terraform validate` |
+
 ## Access
 
-The bootstrap stage writes credentials to `iac/clusters/<cluster>/credentials/` (gitignored). There is
-no `~/.kube/config`: each kubeconfig holds exactly one context, `admin@<cluster>`.
+Name the cluster in every command: `kubectl --context admin@<cluster>`. **Never switch the current context**
+(`kubectl config use-context`, `ctx`): all sessions and the user's terminal share it.
 
-```bash
-export KUBECONFIG=iac/clusters/<cluster>/credentials/kubeconfig     # one cluster
-export TALOSCONFIG=iac/clusters/<cluster>/credentials/talosconfig
+`KUBECONFIG` already holds the three clusters with absolute paths, so this works in a worktree too. Do not
+export a relative one: the bootstrap stage writes `iac/clusters/<cluster>/credentials/`, which git ignores,
+so the files exist in the main checkout only. For `talosctl` on server3 pass
+`--talosconfig <main checkout>/iac/clusters/server3/credentials/talosconfig`.
 
-# Commands written with --context admin@serverN need all three merged:
-export KUBECONFIG=iac/clusters/server1/credentials/kubeconfig:iac/clusters/server2/credentials/kubeconfig:iac/clusters/server3/credentials/kubeconfig
-```
-
-ArgoCD runs on server3. Drive it with `kubectl --context admin@server3 -n argocd` against the
-Application CRs, or with the ArgoCD MCP tools. The local `argocd` CLI is logged in to a retired
-hostname and fails; `argocd --core` fails from outside the cluster. If the CLI is ever needed, log it in
-to `argocd.server3.homelab.irha.cz` first.
+ArgoCD runs on server3. Drive it with `kubectl` against the Application CRs, or with the ArgoCD MCP tools.
+The local `argocd` CLI is logged in to a retired hostname and fails; `argocd --core` fails from outside the
+cluster. If the CLI is ever needed, log it in to `argocd.server3.homelab.irha.cz` first.
 
 ## Backups
 
@@ -158,41 +135,21 @@ there is no volume-level restore. Longhorn and Kubernetes have no downgrade path
 |------|-------|
 | Change what app pods may reach; a call times out in-cluster but works locally | skill `network-egress` |
 | Prove that traffic, telemetry or reachability actually works | skill `probe-traffic` |
-| Bump a chart, image, Terraform component or Talos; act on a Renovate PR | skill `upgrade-components` |
+| Bump a chart, image, Terraform component or Talos; act on a Renovate PR | the user starts it with `/upgrade-components`. Propose that; never upgrade by hand |
 | Add, change or remove an Authentik application, role, client, device or proxy | skill `authentik-blueprints` |
-| Update docs after any change | skill `sync-docs` |
 | Why something is the way it is: past decisions, specs, design history, cross-repo contracts | skill `knowledge-base` (private knowledge base). Check it before changing anything non-obvious or re-proposing a design |
-| Onboard an app from `radoslavirha/homelab-apps` | the `onboard-to-homelab` skill **in the homelab-apps repo**; it opens the PR here. Seed the OpenBao secrets listed in its TODO before the first sync |
+| Add a third-party app | [gitops/README.md](gitops/README.md) |
+| Build a cluster from zero, or add one | [docs/quickstart.md](docs/quickstart.md) |
+| Onboard an app from `radoslavirha/homelab-apps` | the `onboarding-to-homelab` skill **in the homelab-apps repo**; it opens the PR here. Seed the OpenBao secrets listed in its TODO before the first sync |
 | Secrets inventory and seeding | [docs/secrets.md](docs/secrets.md) |
-| Bootstrap order, Terraform stages, module variables | [docs/iac.md](docs/iac.md) |
+| Terraform: traps, upgrades, destroying a cluster | [docs/iac.md](docs/iac.md) |
 | Identity model, token claims, Headlamp OIDC | [docs/identity.md](docs/identity.md) |
 | Log in to Authentik as an E2E test user, UI or API | [docs/identity.md](docs/identity.md) § The E2E test user. Never ask the operator for its credentials |
 | Observability stack, Grafana break-glass | [docs/observability.md](docs/observability.md) |
 
-Path-scoped rules load on their own when you read files under `iac/`, `gitops/argocd-manifests/`,
+Path-scoped rules load on their own when you read docs or files under `iac/`, `gitops/argocd-manifests/`,
 `gitops/k8s-manifests/`, `gitops/helm-values/`, `gitops/helm-charts/app/` or
 `gitops/helm-charts/authentik-blueprints/`. They carry the gotchas for those files.
-
-## Adding a third-party app
-
-```
-- [ ] gitops/argocd-manifests/apps/<ArgoCD stage>/<Name>.yaml — copy an existing ApplicationSet
-- [ ] gitops/helm-values/<name>.yaml (shared) and gitops/helm-values/<cluster>/<name>.yaml (overrides)
-- [ ] gitops/k8s-manifests/<cluster>/<name>/ for raw manifests, if any
-- [ ] a row in the technology stack table of docs/architecture.md (sync-docs skill has the columns)
-- [ ] if it lands in production/sandbox on server1: network-egress skill
-```
-
-## Adding a cluster
-
-```
-- [ ] copy iac/clusters/server2/ (bootstrap + platform only) and fill in IPs, disk selectors, schematic ID
-- [ ] set Cilium `devices:` to the real network interface
-- [ ] terraform apply -auto-approve in bootstrap, then platform
-- [ ] register it in ArgoCD: `argocd cluster add <context> --name <cluster>` (log the CLI in first — see Access)
-- [ ] add a {cluster, clusterServer} element to each ApplicationSet that should target it, and commit
-- [ ] sync-docs skill
-```
 
 ## Terminology
 
@@ -206,15 +163,3 @@ Two words are overloaded here. Qualify them every time.
 
 `apps` is all three at once: the Terraform `apps` stage installs ArgoCD on server3, the ArgoCD `apps`
 stage holds the custom apps on server1, and `homelab-apps` is the repo those apps come from.
-
-## Doc frontmatter
-
-`README.md`, `AGENTS.md` and every `docs/*.md` start with a YAML frontmatter block. Keep it when you
-edit a doc, and update `description` and `tags` when what the doc covers changes. A new doc gets one.
-
-- `type`: one of `repository` (root README), `agent-guide` (AGENTS.md), `component`, `reference`,
-  `guide`, `proposal`.
-- `description`: one sentence, what the doc covers today.
-- `tags`: lowercase kebab-case list, capabilities (`networking`, `secrets`) and systems (`argocd`,
-  `authentik`). Tag what the doc covers in a section of its own, not passing mentions.
-- `component`: the unit's name, only with `type: component`.

@@ -23,13 +23,14 @@ applyTo: "iac/**"
   without one is invisible to Renovate, which looks exactly like being up to date. Example:
   `iac/clusters/server1/platform/main.tf`.
 - A merged version bump here is a string change and nothing else. It deploys only on
-  `terraform apply` in that cluster's stage. Full procedure: the `upgrade-components` skill.
+  `terraform apply` in that cluster's stage. The user starts an upgrade with `/upgrade-components`: propose
+  that, do not upgrade by hand.
 
 ## Talos
 
 - **`talos_version` is not installed by `terraform apply`.** It feeds only `machine.install.image`,
-  read at install time. Upgrading a running node is out-of-band (`talosctl upgrade`, ask first) — see
-  the `upgrade-components` skill.
+  read at install time. Upgrading a running node is out-of-band (`talosctl upgrade`), part of
+  what the user starts with `/upgrade-components`.
 - **Never bump `talos_secrets_contract`** to move the OS version. It exists so the OS version and the
   PKI generation contract cannot move together, and it is protected by `ignore_changes`.
 - **Machine-config applies never reboot a node.** Both `talos_machine_configuration_apply` resources

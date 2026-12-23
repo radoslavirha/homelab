@@ -90,7 +90,7 @@ keep `kubectl rollout undo` ready.
 
 **1. Land the values change** — the two defect fixes plus the new size — and commit.
 
-**2. Wait until ArgoCD has picked up the commit**, up to about 10 minutes after the push. This must name it:
+**2. Wait until ArgoCD has picked up the commit**, up to about 10 minutes after the push. This must name it, or a later one:
 
 ```bash
 kubectl --context admin@server3 -n argocd get application emqx-<cluster> \

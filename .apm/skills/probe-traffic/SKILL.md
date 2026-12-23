@@ -15,7 +15,7 @@ All custom apps run on **server1**, in `production` and `sandbox`. Telemetry fro
 ## Prerequisites
 
 - Laptop CLIs: `curl`, `xxd`, `kubectl`. Not needed locally: `hubble` and `cilium-dbg` run inside the Cilium agent pod; `mongosh`, `influx`, `bao` and GNU `timeout` run inside the probe image (V3/V4). macOS has no `timeout` — use `curl -m`.
-- Cluster access for V2–V4 and the flows/drops lenses: `export KUBECONFIG=iac/clusters/server1/credentials/kubeconfig`.
+- Cluster access for V2–V4 and the flows/drops lenses: every `kubectl` command names `--context admin@server1` (AGENTS.md § Access).
 - Telemetry lens: Grafana MCP tools `mcp__grafana__query_loki_logs`, `mcp__grafana__query_prometheus`, `mcp__grafana__grafana_api_request` (Tempo). Datasource UIDs: `loki`, `prometheus`, `tempo`.
 - V1 needs the laptop on the LAN.
 

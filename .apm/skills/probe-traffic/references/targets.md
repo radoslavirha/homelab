@@ -112,7 +112,7 @@ Do not hand-assemble a URL that a run depends on without confirming against the 
 
 ## Non-HTTP targets (V3 / V4 only)
 
-Addresses as of 2026-10-06 on server1 (`kubectl get svc -A` to re-check):
+Addresses as of 2026-10-06 on server1 (`kubectl --context admin@server1 get svc -A` to re-check):
 
 | Target | Address | Probe |
 |---|---|---|
