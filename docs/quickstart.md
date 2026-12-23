@@ -16,7 +16,7 @@ the Terraform side are in [iac.md](iac.md).
 ## Before you start
 
 ```bash
-brew install terraform kubectl helm siderolabs/tap/talosctl argocd openbao
+brew install terraform kubectl helm siderolabs/tap/talosctl argocd openbao jq
 ```
 
 Each `bootstrap` stage writes a kubeconfig with one context, `admin@<cluster>`. Merge the three once per shell and name
@@ -162,8 +162,8 @@ kubectl --context admin@server3 get applications -n argocd -w
   ```
 
 - **Wave 2 needs `secret/server3/authentik-outpost`.** The outpost is part of Traefik's Application and its
-  `ExternalSecret` comes first, so Traefik waits for it, and the OpenBao route of the same wave waits for Traefik.
-  Authentik creates the token, but starts in wave 3. Start it by hand, then seed the token of every cluster
+  `ExternalSecret` comes first, so without it Traefik is not applied, and the OpenBao route of the same wave needs
+  Traefik. Authentik creates the token, but starts in wave 3. Start it by hand, then seed the token of every cluster
   ([secrets.md](secrets.md)):
 
   ```bash
@@ -173,7 +173,16 @@ kubectl --context admin@server3 get applications -n argocd -w
   ```
 
 - **Wave 3 needs step 7.** Grafana mounts the InfluxDB token that a Job on server1 writes to OpenBao, and the role of that
-  Job comes from step 7. Waves 4 and 5 wait for Grafana.
+  Job comes from step 7. Waves 4 and 5 come after Grafana is Healthy.
+
+A sync that misses something fails, and after 5 retries, about 5 minutes, ArgoCD does not try the same commit again. So
+after seeding the outpost tokens, and again after step 7, sync each failed Application once, `bootstrap` last:
+
+```bash
+kubectl --context admin@server3 get applications -n argocd -o json \
+  | jq -r '.items[] | select(.status.operationState.phase | IN("Failed", "Error")) | .metadata.name'
+argocd app sync <name>   # with the port-forward flags above, until argocd.server3.homelab.irha.cz works
+```
 
 ### Step 7 — OpenBao configuration (after Authentik is up)
 

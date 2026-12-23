@@ -27,7 +27,9 @@ Each Root App carries an `argocd.argoproj.io/sync-wave` annotation, and ArgoCD w
 - **ApplicationSets** (all the others): only that each has generated its Applications, not that those run. An
   ApplicationSet that names a cluster ArgoCD does not know is Degraded and stops the waves.
 
-So the table gives the order of *creation*; what an app still misses then, its retries bring in.
+So the table gives the order of *creation*. An app that still misses something fails its sync and is retried 5 times, for
+about 5 minutes ([measured](../docs/observability.md#what-the-fire-test-showed-2026-10-18)). After that it stays failed
+until a new commit or one manual sync.
 
 | Wave | Root App | Why this wave |
 |------|----------|---------------|
@@ -48,8 +50,8 @@ So the table gives the order of *creation*; what an app still misses then, its r
 
 - Inside a stage only `iot-infra` comes first, because its ApplicationSet carries the annotation. On the `template` of an
   ApplicationSet it orders nothing: the controller creates those Applications, no Root App syncs them. cert-manager, the
-  PostgreSQL cluster and Telegraf have it there, and get what they need from ESO, the operator and the provisioner Jobs
-  through retries.
+  PostgreSQL cluster and Telegraf have it there, so only the retries make up for ESO, the operator or the provisioner
+  Jobs coming later.
 - In raw manifests, what a pod mounts comes first (`ExternalSecret`, `ConfigMap`: negative or `0`), and what needs CRDs or
   a running app comes last (`HTTPRoute`, `ClusterSecretStore`, `ClusterIssuer`: `100`). `200` comes after
   even those: the OpenBao and Authentik routes, and the OIDC secrets of Mealie and Open WebUI, whose key is copied from
