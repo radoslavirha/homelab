@@ -1,6 +1,7 @@
 ---
 name: upgrade-components
 description: "Upgrade a pinned version in this repo and confirm the new version actually runs: an ArgoCD-managed Helm chart, a household app image, a Terraform-managed component (Cilium, Longhorn, Gateway API CRDs, ArgoCD, OpenBao), Talos or Kubernetes. Use when bumping a version, acting on a Renovate PR or Dependency Dashboard item, or when a merged bump does not seem to have deployed."
+disable-model-invocation: true
 argument-hint: "What to upgrade, e.g. 'loki chart to 18.13.0' or 'Renovate PR for cilium'"
 ---
 
@@ -55,7 +56,7 @@ Upgrade progress:
 - [ ] 8. Deployed the way this pin deploys
 - [ ] 9. Verified on the cluster: running version == NEW
 - [ ] 10. Longhorn only: no stale instance-manager left on any cluster
-- [ ] 11. sync-docs run, if a pin moved or a variable was added
+- [ ] 11. Docs this upgrade makes stale updated; `bash scripts/check-docs.sh` clean
 ```
 
 ### 1–4. Prove it is safe against this repo's values
@@ -109,10 +110,10 @@ helm show values <chart> --repo <repoURL> --version <NEW> | sed -n '/^image:/,/^
 
 ### 8. Deploy the way this pin deploys
 
-- **ArgoCD pin:** commit and push. Periodic reconciliation runs (measured working 2026-09-13), so most
-  changes land within ~3 minutes. Two exceptions never show as `OutOfSync`: a values-only change (stale
-  multi-source cache) and a change that only reaches a PostSync hook Job. For those, hard refresh, then
-  **one** explicit sync — and remember a hard refresh reconciles every app with unsynced commits.
+- **ArgoCD pin:** commit and push. ArgoCD syncs by itself, a values-only change included: wait, up to
+  about 10 minutes. Only when it must be faster, and never within about 3 minutes of the push: hard refresh,
+  then **one** explicit sync — and remember a hard refresh reconciles every app with unsynced commits. A
+  change that only reaches a PostSync hook Job never shows as `OutOfSync`: it always needs the one sync.
 - **Terraform pin:** `terraform plan` first. It must touch only the resource you changed; a planned
   replacement of a Talos machine config or a `helm_release` is a cluster outage — stop and investigate.
   Then `terraform apply` in that cluster's stage. Across clusters, go **server2 → server1 → server3**,
@@ -127,10 +128,10 @@ helm show values <chart> --repo <repoURL> --version <NEW> | sed -n '/^image:/,/^
 ### 9. Verify — loop until the cluster runs NEW
 
 ```bash
-# ArgoCD: has the app taken the commit?
+# ArgoCD: which commit was deployed? Yours, or a later one
 kubectl --context admin@server3 -n argocd get application <app> \
-  -o jsonpath='{.status.sync.revision}{.status.sync.revisions}{"\n"}'
-git rev-parse origin/main
+  -o jsonpath='{.status.operationState.syncResult.revision}{.status.operationState.syncResult.revisions}{"\n"}'
+git log --oneline -5 origin/main
 
 # What actually runs
 kubectl --context admin@<cluster> -n <ns> get pods -o jsonpath='{range .items[*]}{.spec.containers[*].image}{"\n"}{end}' | sort -u
@@ -143,7 +144,7 @@ kubectl --context admin@<cluster> version
 
 For a hook-only change, check `status.operationState.syncResult` for `hookPhase: Succeeded`.
 
-If the running version is not NEW: find which step did not happen (revision not taken → hard refresh +
+If the running version is not NEW: find which step did not happen (commit not deployed 10 minutes after the push → hard refresh +
 one sync; plan not clean → re-plan; Talos → was `talosctl upgrade` run?), fix that one thing, and
 verify again. **Never loop syncs** — re-triggering tears down in-flight PostSync Jobs. Report the
 running version you observed, not the pin you changed.

@@ -136,10 +136,8 @@ roughly 4000 flows/minute, so it turns over in about a minute — `--last N` buy
 history.
 
 ```bash
-export KUBECONFIG=iac/clusters/server1/credentials/kubeconfig
-
 # background follow, then send
-kubectl -n kube-system exec ds/cilium -c cilium-agent -- \
+kubectl --context admin@server1 -n kube-system exec ds/cilium -c cilium-agent -- \
   hubble observe --follow --namespace sandbox --pod api-iot-interactive-map-feeder-api > /tmp/flows.txt &
 ```
 
@@ -168,11 +166,11 @@ For NetworkPolicy work. Two complementary views:
 
 ```bash
 # policy verdicts
-kubectl -n kube-system exec ds/cilium -c cilium-agent -- \
+kubectl --context admin@server1 -n kube-system exec ds/cilium -c cilium-agent -- \
   hubble observe --follow --verdict DROPPED
 
 # datapath drops with reasons
-kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg monitor --type drop
+kubectl --context admin@server1 -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg monitor --type drop
 ```
 
 Default-deny is live in `production` and `sandbox` on server1; the policies are

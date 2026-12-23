@@ -1,184 +1,83 @@
 # GitOps
 
-ArgoCD manifests, Helm values overrides, and raw Kubernetes manifests for all clusters.
+ArgoCD manifests, Helm values and raw Kubernetes manifests for all clusters. ArgoCD runs on **server3** only and manages
+the workloads of every cluster through `destination.server`.
 
-ArgoCD runs only on the **server3** cluster and manages workloads on all clusters via `destination.server`.
+What runs on which cluster: [AGENTS.md](../AGENTS.md#clusters). Building or adding a cluster:
+[quickstart.md](../docs/quickstart.md).
 
-## Structure
+## App-of-Apps
 
-```
-gitops/
-  argocd-manifests/
-    ArgoCD.yaml             ArgoCD self-management Application (manual apply #1)
-    Bootstrap.yaml          Meta App-of-Apps (manual apply #2) — discovers roots/
-    roots/
-      RootInfra.yaml          sync-wave: "1" — App-of-Apps → apps/infra/
-      RootGateway.yaml        sync-wave: "2" — App-of-Apps → apps/gateway/
-      RootObservability.yaml  sync-wave: "3" — App-of-Apps → apps/observability/
-      RootIoT.yaml            sync-wave: "3" — App-of-Apps → apps/iot/
-      RootDatabases.yaml      sync-wave: "3" — App-of-Apps → apps/databases/
-      RootDashboards.yaml     sync-wave: "3" — App-of-Apps → apps/dashboards/
-      RootApps.yaml           sync-wave: "4" — App-of-Apps → apps/apps/ (custom apps)
-      server3/
-        RootDashboards.yaml    sync-wave: "2" — App-of-Apps → server3/apps/dashboards/ (OpenBao HTTPRoute)
-        RootObservability.yaml sync-wave: "3" — App-of-Apps → server3/apps/observability/ (LGTM stack)
-    apps/
-      infra/       ESO.yaml, CertManager.yaml
-      gateway/     Traefik.yaml, ExternalDNS.yaml
-      observability/ K8sMonitoring.yaml
-      iot/         IotInfra.yaml, InfluxDB2.yaml, EMQX.yaml, Telegraf.yaml
-      databases/   MongoDB.yaml
-      dashboards/  Headlamp.yaml, Hubble.yaml, Longhorn.yaml
-      apps/        MiotBridgeApiIot.yaml, InteractiveMapFeederApiIot.yaml
-    server3/
-      apps/
-        dashboards/   OpenBao.yaml
-        observability/ Prometheus.yaml, Grafana.yaml, Loki.yaml, Tempo.yaml
-  helm-values/
-    cert-manager.yaml       shared: CRDs, DNS-01 recursive nameservers (public resolvers, bypassing the LAN split horizon)
-    external-dns.yaml       shared: Unifi webhook provider, sources, policy
-    external-secrets.yaml   shared: installCRDs: true
-    emqx.yaml               shared: MQTT broker, Longhorn persistence, emqxConfig rules
-    headlamp.yaml           shared: httpRoute + clusterRoleBinding
-    influxdb2.yaml          shared: org=homelab, existingSecret, Longhorn persistence 25Gi
-    mongodb.yaml            shared: standalone, existingSecret, Longhorn persistence 10Gi
-    traefik.yaml            shared: hostNetwork, Gateway API provider, listeners, mqtt + mongodb entrypoints, bare-metal service
-    server2/
-      external-dns.yaml     domainFilters (irha.cz names only), txtOwnerId
-      external-secrets.yaml cluster-specific overrides (currently empty)
-      emqx.yaml             cluster-specific overrides (currently empty)
-      headlamp.yaml         hostname: headlamp.server2.homelab.irha.cz
-      influxdb2.yaml        cluster-specific overrides (currently empty)
-      mongodb.yaml          cluster-specific overrides (currently empty)
-      traefik.yaml          dashboard hostname/IP (websecure only), websecure listener + certificateRefs, externalIPs, statusAddress.ip
-    server3/
-      argocd.yaml           ArgoCD helm overrides
-      external-dns.yaml     domainFilters (irha.cz names only), txtOwnerId
-      external-secrets.yaml cluster-specific overrides (currently empty)
-      headlamp.yaml         hostname: headlamp.server3.homelab.irha.cz
-      traefik.yaml          dashboard hostname/IP (websecure only), websecure listener + certificateRefs, externalIPs, statusAddress.ip
-  k8s-manifests/
-    server2/
-      cilium/              HTTPRoute: hubble.server2.homelab.irha.cz → hubble-dashboard:80
-      cert-manager/        ExternalSecret (cloudflare-api-token), ClusterIssuer letsencrypt-staging + letsencrypt-prod (ACME DNS-01 via Cloudflare)
-      external-dns/        ExternalSecret (unifi-credentials), DNSEndpoint server2-anchor (server2.homelab.irha.cz A record)
-      external-secrets/    ClusterSecretStore → OpenBao on server3
-      emqx/                ExternalSecret (emqx-credentials), HTTPRoute: mqtt.server2.homelab.irha.cz, IngressRouteTCP: 1883 plaintext + 8883 TLS
-      influxdb2/           ExternalSecret (admin creds from OpenBao), HTTPRoute: influx.server2.homelab.irha.cz
-      longhorn/            HTTPRoute: longhorn.server2.homelab.irha.cz → longhorn-frontend:80
-      mongodb/             ExternalSecret (root password from OpenBao), IngressRouteTCP: 27017 TLS-only (HostSNI + server2-tls)
-      traefik/             Certificate.server2-tls.yaml → Secret server2-tls, consumed by the websecure Gateway listener
-    server3/
-      cilium/              HTTPRoute: hubble.server3.homelab.irha.cz → hubble-dashboard:80
-      cert-manager/        ExternalSecret (cloudflare-api-token), ClusterIssuer letsencrypt-staging + letsencrypt-prod (ACME DNS-01 via Cloudflare)
-      external-dns/        ExternalSecret (unifi-credentials), DNSEndpoint server3-anchor (server3.homelab.irha.cz A record)
-      external-secrets/    ClusterSecretStore → local OpenBao
-      grafana/             ExternalSecret (grafana-admin), datasource ConfigMaps (prometheus/loki/tempo/influxdb2 ×2 over https), HTTPRoute: grafana.irha.cz
-      longhorn/            HTTPRoute: longhorn.server3.homelab.irha.cz → longhorn-frontend:80
-      openbao/             HTTPRoute: vault.server3.homelab.irha.cz → openbao:8200
-      k8s-monitoring/      HTTPRoute: otel.server3.homelab.irha.cz, IngressRouteTCP (otel gRPC :4317)
-      traefik/             Certificate.server3-tls.yaml → Secret server3-tls, consumed by the websecure Gateway listener
-```
+`Bootstrap.yaml` is a meta App-of-Apps that recursively discovers every Root Application under
+`argocd-manifests/roots/`. Each Root App discovers the ApplicationSets of its stage in `argocd-manifests/apps/<stage>/`,
+or in `argocd-manifests/server3/apps/<stage>/` for what exists on server3 alone. An ApplicationSet has a list generator
+with one `{cluster, clusterServer}` element per cluster it targets, so committing a file or an element is the whole
+installation step.
 
-## App-of-apps pattern
+Nothing reconciles `ArgoCD.yaml` and `Bootstrap.yaml` themselves: a change to one of them is applied by hand.
 
-`Bootstrap.yaml` is a meta App-of-Apps that recursively discovers every Root Application under `roots/`. Each Root App carries an `argocd.argoproj.io/sync-wave` annotation; ArgoCD waits for every Root in wave N to reach **Healthy** before starting wave N+1.
+## Sync waves
 
-Application-CRD health assessment is enabled by a Lua `resource.customizations` entry in [gitops/helm-values/server3/argocd.yaml](helm-values/server3/argocd.yaml). Without it, Root-level waves would only order *creation* of child ApplicationSets, not workload readiness. Reference: [ArgoCD 1.7→1.8 upgrade notes](https://argo-cd.readthedocs.io/en/stable/operator-manual/upgrading/1.7-1.8).
+Each Root App carries an `argocd.argoproj.io/sync-wave` annotation, and ArgoCD waits for every Root App of a wave to be
+**Healthy** before it starts the next one. What that waits for depends on what the Root App holds:
 
-|Wave|Root App|Stage|Why this wave|
-|----|--------|-----|-------------|
-|1|`roots/RootInfra.yaml`|infra|ESO + CRDs — any other app's `ExternalSecret` fails to apply until these CRDs exist|
-|2|`roots/RootGateway.yaml`|gateway|Traefik installs the Gateway every HTTPRoute/TCPRoute in later waves references. ExternalDNS needs ESO (wave 1) for its Unifi secret|
-|2|`roots/server3/RootDashboards.yaml`|server3 singleton|OpenBao HTTPRoute at `vault.server3.homelab.irha.cz` — parallel with RootGateway; unblocks server2 ClusterSecretStore|
-|3|`roots/RootObservability.yaml`|observability|k8s-monitoring — needs Traefik (wave 2) + ESO `otel-auth-token`|
-|3|`roots/server3/RootObservability.yaml`|server3 observability|Prometheus, Grafana (needs ESO admin secret), Loki, Tempo|
-|3|`roots/RootIoT.yaml`|iot|IotInfra, InfluxDB2, EMQX, Telegraf — Telegraf self-orders with resource-level sync-wave `"1"` to wait for InfluxDB2/EMQX post-sync provisioner Jobs|
-|3|`roots/RootDatabases.yaml`|databases|MongoDB — needs ESO + Traefik TCPRoute|
-|3|`roots/RootDashboards.yaml`|dashboards|Headlamp, Hubble, Longhorn UI — need Traefik HTTPRoutes|
-|4|`roots/RootApps.yaml`|apps|Custom apps: miot-bridge-api needs MongoDB + EMQX|
+- **Applications** (the Root Apps under `roots/server3/`): their workloads. That needs the Lua health check for the
+  Application CRD in [argocd.yaml](helm-values/server3/argocd.yaml)
+  ([ArgoCD upgrade notes](https://argo-cd.readthedocs.io/en/stable/operator-manual/upgrading/1.7-1.8)).
+- **ApplicationSets** (all the others): only that each has generated its Applications, not that those run. An
+  ApplicationSet that names a cluster ArgoCD does not know is Degraded and stops the waves.
 
-Each ApplicationSet uses a list generator — one element per cluster. Adding a cluster means adding `{cluster, clusterServer}` to each ApplicationSet and committing.
+So the table gives the order of *creation*. An app that still misses something fails its sync and is retried 5 times, for
+about 5 minutes ([measured](../docs/observability.md#what-the-fire-test-showed-2026-10-18)). After that it stays failed
+until a new commit or one manual sync.
 
-## Helm values — two-layer approach
+| Wave | Root App | Why this wave |
+|------|----------|---------------|
+| 1 | `RootInfra` | ESO and its CRDs: an `ExternalSecret` of any other app fails to apply until they exist |
+| 2 | `RootGateway` | Traefik brings the Gateway that every route in later waves references. ExternalDNS needs ESO for its UniFi key |
+| 2 | `server3/RootDashboards` | The OpenBao route at `vault.server3.homelab.irha.cz`, which ESO on server1 and server2 reads secrets through |
+| 3 | `RootObservability` | k8s-monitoring needs Traefik and the OTLP token from ESO |
+| 3 | `server3/RootObservability` | Grafana needs its admin secret from ESO; Prometheus, Loki and Tempo come with it |
+| 3 | `server3/RootIdentity` | Authentik needs ESO for its secrets and Traefik for its route. It is a consumer of the platform, not part of it |
+| 3 | `RootIoT` | InfluxDB2, EMQX and Telegraf need ESO and Traefik |
+| 3 | `RootDatabases` | MongoDB and PostgreSQL need ESO, MongoDB also Traefik's TCP entrypoint |
+| 3 | `RootDashboards` | Headlamp, Hubble and Longhorn UI need Traefik for their routes |
+| 4 | `RootApps` | Our own apps need the databases and EMQX |
+| 4 | `RootHousehold` | Third-party apps need ESO and Traefik. They bring their own PostgreSQL, so not wave 3's databases |
+| 5 | `RootNetworkPolicies` | The policies select workloads by label in namespaces they do not create; a default-deny before the things it allows is how a bootstrap deadlocks |
 
-Helm values are split into a shared base and per-cluster overrides, both listed in `valueFiles` (cluster-specific file last — wins on conflict):
+### Inside a stage and inside an app
+
+- Inside a stage only `iot-infra` comes first, because its ApplicationSet carries the annotation. On the `template` of an
+  ApplicationSet it orders nothing: the controller creates those Applications, no Root App syncs them. cert-manager, the
+  PostgreSQL cluster and Telegraf have it there, so only the retries make up for ESO, the operator or the provisioner
+  Jobs coming later.
+- In raw manifests, what a pod mounts comes first (`ExternalSecret`, `ConfigMap`: negative or `0`), and what needs CRDs or
+  a running app comes last (`HTTPRoute`, `ClusterSecretStore`, `ClusterIssuer`: `100`). `200` comes after
+  even those: the OpenBao and Authentik routes, and the OIDC secrets of Mealie and Open WebUI, whose key is copied from
+  Authentik later and must not hold back the app.
+- The bands of the `app` chart are in its [Readme](helm-charts/app/Readme.md#sync-waves).
+
+## Helm values
+
+Two layers, both listed in `valueFiles`; the cluster's file comes last and wins:
 
 ```
-gitops/helm-values/<app>.yaml               ← shared across all clusters
-gitops/helm-values/<cluster>/<app>.yaml     ← cluster-specific overrides
+gitops/helm-values/<app>.yaml               shared across all clusters
+gitops/helm-values/<cluster>/<app>.yaml     overrides of one cluster
 ```
 
-Only create a cluster-specific file when there are actual overrides. The shared file is always included.
+Our own apps have more layers, see the [Readme of the `app` chart](helm-charts/app/Readme.md).
 
-## Bootstrap sequence
+## Adding a third-party app
 
-Run from the repo root on **server3** after completing all Terraform stages in `docs/iac.md`. Two manual applies — `Bootstrap.yaml` orders all Root Apps through sync waves 1 → 4.
+One of our own apps is onboarded from the homelab-apps repository, with its skill `onboarding-to-homelab`.
 
-### Server3 (ArgoCD runs here)
-
-```bash
-export KUBECONFIG=iac/clusters/server3/credentials/kubeconfig
-
-# 1. ArgoCD self-management
-kubectl apply -f gitops/argocd-manifests/ArgoCD.yaml
-
-# 2. Bootstrap meta App-of-Apps
-kubectl apply -f gitops/argocd-manifests/Bootstrap.yaml
-
-# Watch progress:
-kubectl get applications -n argocd -w
-```
-
-Secrets under `secret/server3/...` must already be seeded in OpenBao before step 2 (argocd admin hash, grafana admin, external-dns unifi key) — seeded by `docs/iac.md` step 4.
-
-### Server1 / Server2
-
-After Terraform + OpenBao setup + `argocd cluster add` (see `docs/iac.md`):
-
-1. Add `{cluster, clusterServer}` element to each ApplicationSet list generator:
-
-   ```text
-   gitops/argocd-manifests/apps/infra/ESO.yaml
-   gitops/argocd-manifests/apps/gateway/Traefik.yaml
-   gitops/argocd-manifests/apps/gateway/ExternalDNS.yaml
-   gitops/argocd-manifests/apps/observability/K8sMonitoring.yaml
-   gitops/argocd-manifests/apps/iot/IotInfra.yaml
-   gitops/argocd-manifests/apps/iot/InfluxDB2.yaml
-   gitops/argocd-manifests/apps/iot/EMQX.yaml
-   gitops/argocd-manifests/apps/iot/Telegraf.yaml
-   gitops/argocd-manifests/apps/databases/MongoDB.yaml
-   gitops/argocd-manifests/apps/dashboards/Headlamp.yaml
-   gitops/argocd-manifests/apps/dashboards/Hubble.yaml
-   gitops/argocd-manifests/apps/dashboards/Longhorn.yaml
-   ```
-
-2. Commit + push. Bootstrap on server3 already owns every Root App; ArgoCD generates new per-cluster `Application`s automatically. **Do not re-run any manual `kubectl apply` for Root Apps.**
-
-3. Ordering within each generated Application is handled by resource-level sync waves (ExternalSecret `-50`/`-1`/`0`, HTTPRoute `100`, Telegraf `1`, OpenBao HTTPRoute `200`). Retries converge the cross-cluster timing.
-
-4. Seed OpenBao secrets **before** committing the cluster element:
-
-   - `secret/<cluster>/external-dns` (Unifi API key)
-   - `secret/<cluster>/influxdb2` (admin-password, admin-token)
-   - `secret/<cluster>/emqx` (dashboard-username, dashboard-password)
-   - `secret/<cluster>/mongodb` (root-password)
-
-   See `docs/secrets.md` for exact `bao kv put` commands.
-
-## Adding a new app
-
-1. Create `gitops/argocd-manifests/apps/<stage>/<Name>.yaml` — copy an existing ApplicationSet as template. The list generator already targets all registered clusters.
-2. Add shared Helm values at `gitops/helm-values/<name>.yaml` if applicable.
-3. Add cluster-specific overrides at `gitops/helm-values/<cluster>/<name>.yaml` when needed.
-4. Add raw manifests to `gitops/k8s-manifests/<cluster>/<name>/` if needed.
-5. Commit — ArgoCD auto-discovers the new ApplicationSet via `directory.recurse: true` on the root Application.
-
-## Adding a new cluster
-
-1. Bootstrap the cluster (Talos + platform) via Terraform in `iac/clusters/<cluster>/`.
-2. Register the cluster in server3 ArgoCD: `argocd cluster add <context> --name <cluster>`.
-3. Add `{cluster, clusterServer}` to the list generator in each ApplicationSet under `gitops/argocd-manifests/apps/infra/`, `apps/gateway/`, `apps/iot/`, `apps/databases/`, and `apps/dashboards/`.
-4. Add cluster-specific helm-values overrides under `gitops/helm-values/<cluster>/` if needed.
-5. Add raw K8s manifests under `gitops/k8s-manifests/<cluster>/` if needed.
-6. Commit — ArgoCD auto-generates all Applications for the new cluster.
+- [ ] `argocd-manifests/apps/<stage>/<Name>.yaml`: copy an existing ApplicationSet and set its clusters. With a chart, the
+      version is `targetRevision`; with raw manifests it is the image tag
+- [ ] `helm-values/<name>.yaml`, and `helm-values/<cluster>/<name>.yaml` for overrides
+- [ ] `k8s-manifests/<cluster>/<name>/` for raw manifests, if any
+- [ ] Its secrets seeded in OpenBao **before** the first sync, with a section in [secrets.md](../docs/secrets.md)
+- [ ] A row in the technology table of [architecture.md](../docs/architecture.md#technology-stack), if its use here has a
+      reason, a limit or a trap
+- [ ] In `production` or `sandbox` on server1: the skill `network-egress`, because the default is deny

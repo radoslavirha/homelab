@@ -8,41 +8,28 @@ tags: [secrets, openbao, argocd, authentik, cloudflare, influxdb, mqtt, mongodb,
 
 All application secrets are stored in OpenBao (KV v2, mount `secret`) on the **server3** cluster and synced to all clusters via External Secrets Operator (ESO).
 
-This document is the single source of truth for **what must exist in OpenBao before each deployment stage**.  
-Every stage in `docs/iac.md` and `gitops/README.md` that requires secrets links here.
+This document is the one list of **what must exist in OpenBao, before which step, and the command that puts it
+there**. [quickstart.md](quickstart.md) names the paths at the step that needs them.
 
----
+Not everything in OpenBao is seeded by hand. The PostSync provisioner Jobs create the credentials of each app and write
+them there themselves ([provisioning.md](provisioning.md)), and ESO generates the PostgreSQL role passwords
+([below](#server1postgres)). Ollama needs no secret at all: it has no authentication.
 
-## Contents
-
-- Quick reference — all paths
-- How to open an OpenBao session
-- server3/argocd
-- server3/openbao
-- server3/grafana
-- server3/grafana-image-renderer
-- \<cluster\>/cert-manager
-- \<cluster\>/external-dns
-- \<cluster\>/influxdb2
-- \<cluster\>/emqx
-- \<cluster\>/mongodb
-- server1/postgres
-- server1/production/knowledge-base-api-github
-- server1/production/knowledge-base-mcp-authentik
-- \<cluster\>/mealie
-- otel-gateway/auth-token
-- \<cluster\>/influxdb2-grafana
-- Verify all secrets for a cluster before deploying
-- Picking up a rotated secret
+**`put` replaces the whole path, `patch` changes the keys it names.** On a path that already holds another key, always
+use `bao kv patch`.
 
 ## Quick reference — all paths
 
 | OpenBao path | Keys | Required before | Cluster |
 |---|---|---|---|
 | `secret/server3/argocd` | `adminPasswordHash` | ArgoCD install (`apps` stage) | server3 |
+| `secret/server3/authentik` | `secret-key`, `postgres-password`, `bootstrap-password`, `bootstrap-token`, `bootstrap-email` | identity stage | server3 |
 | `secret/server3/openbao` | `oidc-client-secret` | `vault-config` stage — itself only **after** Authentik is up | server3 |
 | `secret/<cluster>/cert-manager` | `api-token` | infra stage — cert-manager | any |
 | `secret/<cluster>/external-dns` | `api-key` | gateway stage | any |
+| `secret/<cluster>/authentik-outpost` | `token` | the UIs behind the Authentik proxy — only **after** Authentik is up | any |
+| `secret/<cluster>/cloudflared` | `credentials.json` | gateway stage — cloudflared | server1, server3 |
+| `secret/server3/homelab-dashboard-ui-unifi` | `api-key` | dashboards stage | server3 |
 | `secret/server3/grafana` | `admin-user`, `admin-password`, `alert-webhook-url` | observability stage | server3 |
 | `secret/server3/grafana-image-renderer` | `token` | *optional — image-renderer pods only* | server3 |
 | `secret/<cluster>/influxdb2` | `admin-password`, `admin-token` | iot stage | server1 |
@@ -52,12 +39,12 @@ Every stage in `docs/iac.md` and `gitops/README.md` that requires secrets links 
 | `secret/server1/production/knowledge-base-api-github` | `github-client-id`, `github-private-key`, `repository`, `repository-loxone` | first sync of knowledge-base-api | server1 |
 | `secret/server1/production/knowledge-base-mcp-authentik` | `client-secret` | first sync of knowledge-base-mcp (the MCP server) | server1 |
 | `secret/<cluster>/mealie` | `postgres-password`, `oidc-client-secret` | household stage | server1 |
+| `secret/server1/open-webui` | `postgres-password`, `webui-secret-key`, `oauth-client-secret` | household stage | server1 |
 | `secret/otel-gateway/auth-token` | `token` | observability stage | server1, server2 |
 | `secret/<cluster>/influxdb2-grafana` | `token` | *provisioned at runtime* | server1 |
 
 `<cluster>` is the short cluster name: `server1`, `server2`, `server3`. *any* means every cluster
-needs it; a named cluster means only that one does. The datastore paths were `any` until
-2026-09-13, when server2's IoT estate was removed and server1 became the only cluster running them.
+needs it; a named cluster means only that one does. Seed a path only where its workload runs.
 
 ---
 
@@ -73,7 +60,7 @@ bao login <root-token>
 ### Before Traefik is up — use port-forward
 
 ```bash
-kubectl port-forward -n openbao svc/openbao 8200:8200 &
+kubectl --context admin@server3 port-forward -n openbao svc/openbao 8200:8200 &
 export BAO_ADDR=http://127.0.0.1:8200
 bao login <root-token>
 ```
@@ -84,7 +71,7 @@ bao login <root-token>
 
 **Required before:** `iac/clusters/server3/apps` (`terraform apply`)
 
-ArgoCD admin password stored as a bcrypt hash to avoid Terraform re-hashing on every apply.
+The ArgoCD admin password, stored as a bcrypt hash. Why a hash: [iac.md](iac.md#argocd-admin-credential-in-openbao).
 
 ```bash
 # Generate bcrypt hash (htpasswd ships with macOS)
@@ -99,10 +86,49 @@ bao kv get secret/server3/argocd
 
 ---
 
+## server3/authentik
+
+**Required before:** identity stage (`server3/RootIdentity`)
+
+```bash
+bao kv put secret/server3/authentik \
+  secret-key=$(openssl rand -base64 60 | tr -d '\n') \
+  postgres-password=<strong-password> \
+  bootstrap-password=<strong-password> \
+  bootstrap-token=$(openssl rand -base64 32 | tr -d '=+/') \
+  bootstrap-email=<admin-email>
+
+# Verify — keys only
+bao kv get -format=json secret/server3/authentik | jq '.data.data | keys'
+```
+
+- **`secret-key` is never rotated.** It encrypts stored tokens, so it belongs in every backup together with
+  Authentik's PostgreSQL: a restored database without the identical key holds credentials that do not decrypt.
+- The three `bootstrap-*` values create the `akadmin` user on the **first startup only**. Changing them here later
+  has no effect on a running install; change the password in the UI.
+
+---
+
+## \<cluster\>/authentik-outpost
+
+**Required before:** the UIs guarded by the Authentik proxy work. Seed it only **after** Authentik is up and its
+blueprint has landed: Authentik creates the token together with the outpost.
+
+```bash
+# Authentik UI → Applications → Outposts → homelab-proxy-<cluster> → View Deployment Info
+read -rs T && bao kv put secret/<cluster>/authentik-outpost token="$T"; unset T
+```
+
+Deleting the outpost in Authentik and letting the blueprint recreate it makes a **new** token. Copy it again, or the
+outpost stays disconnected and every guarded UI answers `500`. What the outpost guards:
+[identity.md](identity.md#proxies--uis-with-no-login-of-their-own).
+
+---
+
 ## server3/openbao
 
 **Required before:** `iac/clusters/server3/vault-config` (`terraform apply`), which is the last step of a
-server3 build ([iac.md](iac.md) step 6).
+server3 build ([quickstart.md](quickstart.md)).
 
 Seed it only **after** Authentik is up: the value is generated by Authentik. It is the client secret of
 the `openbao-server3-production` provider, presented by OpenBao's OIDC login. Terraform reads it
@@ -138,8 +164,8 @@ bao kv get secret/server3/grafana
 **`alert-webhook-url` lives on this same path** — the Slack incoming webhook behind Grafana's
 `slack-irha-homelab` contact point (ExternalSecret `grafana-alerting`, read with `$__file{}`; see
 [observability.md § Alert routing](observability.md#alert-routing--where-a-firing-alert-goes)).
-Add it with **`patch`, never `put`** — `put` replaces the whole path and would take the admin
-credential above with it:
+Grafana's pod mounts that Secret, so it does not start without the key. Add it with **`patch`, never `put`** — `put`
+replaces the whole path and would take the admin credential above with it:
 
 ```bash
 read -rs U && bao kv patch secret/server3/grafana alert-webhook-url="$U"; unset U
@@ -226,16 +252,12 @@ curl -s -H "Authorization: Bearer $T" \
   "https://api.cloudflare.com/client/v4/zones?name=irha.cz" | jq '{success, zone: .result[0].name}'
 ```
 
-`Zone → DNS → Edit` cannot be proven by a read. First real proof is the staging `Certificate`
-in stage 2 of the TLS spec: the TXT record appears in the Cloudflare dashboard during issuance
-and disappears after.
+`Zone → DNS → Edit` cannot be proven by a read. The first issuance is the
+proof: the TXT record appears in the Cloudflare dashboard while it runs and disappears after.
 
 No ESO policy change is needed: the path sits under `secret/data/<cluster>/*`, which every
-cluster's `<cluster>-external-secrets` policy already grants ([iac.md](iac.md) step 3.d), and
+cluster's `<cluster>-external-secrets` policy already grants ([quickstart.md](quickstart.md)), and
 server3's `read-secrets` covers `secret/data/*`.
-
-**Status 2026-09-02:** seeded and verified for server1, server2 and server3 — three distinct
-active tokens, each resolving the `irha.cz` zone.
 
 ---
 
@@ -250,6 +272,35 @@ bao kv put secret/<cluster>/external-dns api-key=<unifi-api-key>
 
 # Verify
 bao kv get secret/<cluster>/external-dns
+```
+
+---
+
+## \<cluster\>/cloudflared
+
+**Required before:** gateway stage, on the clusters that publish a name to the internet: server1 and server3.
+
+The credentials of that cluster's Cloudflare Tunnel, as `cloudflared tunnel create` writes them. The file alone is enough
+to run the tunnel into this network. How publishing works: [public-exposure.md](public-exposure.md).
+
+```bash
+bao kv put secret/<cluster>/cloudflared credentials.json=@<tunnel-uuid>.json
+```
+
+A new tunnel has a new id: put it into `tunnel:` in `gitops/k8s-manifests/<cluster>/cloudflared/ConfigMap.cloudflared.yaml`,
+and point the public DNS records at it.
+
+---
+
+## server3/homelab-dashboard-ui-unifi
+
+**Required before:** dashboards stage on server3 (`server3/RootDashboards`)
+
+The UniFi API key that the nginx of `homelab-dashboard-ui` adds to its requests to the UniFi controller. It stays on the
+server side; the browser never sees it.
+
+```bash
+bao kv put secret/server3/homelab-dashboard-ui-unifi api-key=<unifi-api-key>
 ```
 
 ---
@@ -334,7 +385,7 @@ every database by default and CNPG's `Database` resource cannot revoke it (done 
 `app`, `postgres` and `knowledge_base`):
 
 ```bash
-kubectl -n postgres exec postgres-1 -c postgres -- psql -U postgres -c "REVOKE CONNECT ON DATABASE <db> FROM PUBLIC"
+kubectl --context admin@server1 -n postgres exec postgres-1 -c postgres -- psql -U postgres -c "REVOKE CONNECT ON DATABASE <db> FROM PUBLIC"
 ```
 
 The consuming app reads the same key through its own ExternalSecret, like any provisioner-made
@@ -413,8 +464,7 @@ bao kv put secret/server1/production/knowledge-base-mcp-authentik client-secret=
 bao kv get -format=json secret/server1/production/knowledge-base-mcp-authentik | jq '.data.data | keys'
 ```
 
-**Rotation:** regenerate the secret on the provider page, `bao kv put` it again, and update the
-laptop copy too — one client serves both. The old secret stops working at once; tokens already
+**Rotation:** regenerate the secret on the provider page and `bao kv put` it again. The old secret stops working at once; tokens already
 issued stay valid until they expire (10 minutes).
 
 ---
@@ -470,6 +520,38 @@ route answers to the whole LAN as soon as DNS resolves.
 
 ---
 
+## server1/open-webui
+
+**Required before:** household stage (`RootHousehold.yaml` applied / first sync of the Open WebUI ApplicationSet)
+
+```bash
+bao kv put secret/server1/open-webui \
+  postgres-password=$(openssl rand -hex 32) \
+  webui-secret-key=$(openssl rand -hex 32)
+
+# Verify — keys only
+bao kv get -format=json secret/server1/open-webui | jq '.data.data | keys'
+```
+
+- **Hex, not base64.** Open WebUI takes one `DATABASE_URL`, so the password lands in the userinfo part of a URL. A value
+  with `@`, `:`, `/` or `+` is parsed as URL structure, and the error names a host nobody configured.
+- `postgres-password` is read by two workloads: the PostgreSQL StatefulSet sets it, Open WebUI presents it.
+- `webui-secret-key` signs the session tokens and is the default for `OAUTH_SESSION_TOKEN_ENCRYPTION_KEY`. Rotating it
+  logs everyone out **and** makes the stored OAuth session tokens undecryptable.
+
+**`oauth-client-secret` is patched in afterwards, once,** when the blueprint has created the provider in Authentik
+(Applications → Providers → `open-webui-server1-production`):
+
+```bash
+read -rs S && bao kv patch secret/server1/open-webui oauth-client-secret="$S"; unset S
+```
+
+`patch`, **not** `put`: `put` would drop the two keys above, and with them the database login. Until the key exists the
+ExternalSecret `open-webui-oidc` reports `SecretSyncedError`; it is separate from the other one for that reason.
+More: [identity.md](identity.md#open-webui).
+
+---
+
 ## otel-gateway/auth-token
 
 **Required before:** observability stage on **any** cluster (k8s-monitoring on server1/server2 reads it via ESO).
@@ -485,7 +567,7 @@ bao kv put secret/otel-gateway/auth-token token=$(openssl rand -base64 32 | tr -
 bao kv get secret/otel-gateway/auth-token
 ```
 
-server3 ESO reads this via the `secret/data/*` wildcard in its `read-secrets` policy. server2 (and any additional cluster) ESO needs an explicit read grant — the `<cluster>-external-secrets` policy in [iac.md](iac.md) step 3.d grants `secret/data/otel-gateway/*` in addition to `secret/data/<cluster>/*`.
+server3 ESO reads this via the `secret/data/*` wildcard in its `read-secrets` policy. server2 (and any additional cluster) ESO needs an explicit read grant — the `<cluster>-external-secrets` policy in [quickstart.md](quickstart.md) grants `secret/data/otel-gateway/*` in addition to `secret/data/<cluster>/*`.
 
 ---
 
@@ -501,14 +583,7 @@ buckets and writes it here. **server3's** ESO — which reads `secret/data/*` �
 
 **The path is the writing cluster's own tree, and it has to be.** Each provisioner token is
 scoped to `secret/data/<its own cluster>/*` — see the `<cluster>-provisioner` policy in
-[iac.md](iac.md) step 3.e — so a Job simply cannot write anywhere else.
-
-> **Fixed 2026-09-03.** This used to live at `secret/server3/<cluster>-influxdb2-grafana`, which
-> no provisioner token has ever had permission to write. The value seeded at bootstrap on
-> 2026-05-04 stayed valid — InfluxDB tokens do not expire — so Grafana kept working while every
-> run of the Job failed on a 403 that nothing surfaced, because nothing alerts on a failed
-> PostSync hook. Both paths were copied to the new location before the switch; the old
-> `secret/server3/server{1,2}-influxdb2-grafana` entries are now unused and can be deleted.
+[quickstart.md](quickstart.md) — so a Job simply cannot write anywhere else.
 
 To rotate: delete the path in OpenBao, delete the old InfluxDB2 authorization, then sync the
 InfluxDB2 Application on that cluster. The token step is create-once — it skips when the path
@@ -534,25 +609,19 @@ bao kv list secret/otel-gateway   # once, not per cluster
 
 A running pod never sees a changed Secret: env vars are frozen at container start, and the apps read their ESO-rendered config file once, at boot. [Stakater Reloader](https://github.com/stakater/Reloader) closes that gap — it watches ConfigMaps/Secrets and rolls the workloads that reference them.
 
-**Opt-in.** Only workloads carrying `reloader.stakater.com/auto: "true"` on their *workload* metadata are restarted:
-
-| Workload | Where the annotation lives |
-| --- | --- |
-| miot-bridge-api · qr-manager-api · qr-manager-ui · interactive-map-feeder-api · knowledge-base-api · knowledge-base-ui | `gitops/helm-values/server1/apps/<app>/values.yaml` → `annotations` |
-| homelab-dashboard-ui | `gitops/helm-values/server3/homelab-dashboard-ui/values.yaml` → `annotations` |
-| grafana | `gitops/helm-values/grafana.yaml` → `annotations` |
-| external-dns | `gitops/helm-values/external-dns.yaml` → `deploymentAnnotations` |
+**Opt-in.** Only workloads carrying `reloader.stakater.com/auto: "true"` on their *workload* metadata are restarted.
+`git grep -l reloader.stakater.com/auto gitops` lists them.
 
 **Timing.** ExternalSecrets poll with `refreshInterval: 1h`, so a write to OpenBao takes up to an hour to reach the Secret; Reloader then reacts in seconds. To skip the wait:
 
 ```bash
-kubectl annotate externalsecret <name> -n <ns> force-sync=$(date +%s) --overwrite
+kubectl --context admin@<cluster> annotate externalsecret <name> -n <ns> force-sync=$(date +%s) --overwrite
 ```
 
 **Telegraf — manual.** The chart has no Deployment-level annotations key, so Reloader cannot be opted in from values. After rotating `telegraf-influxdb2-credentials` or `telegraf-mqtt-credentials`:
 
 ```bash
-kubectl rollout restart deploy/telegraf -n telegraf
+kubectl --context admin@server1 rollout restart deploy/telegraf -n telegraf
 ```
 
 **Deliberately not automated.** InfluxDB2, EMQX and MongoDB consume their credentials at init time only — the live credential lives in the datastore, not in the Secret. Restarting them applies nothing and can interrupt writes, so rotation there stays the two-sided manual procedure described per path above.

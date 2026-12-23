@@ -17,7 +17,7 @@
 terraform {
   required_version = ">= 1.10.0"
 
-  # Same chicken-and-egg situation as bootstrap — local state until MinIO is live.
+  # State is a local file. A remote backend is still wanted, nothing is built for it (docs/iac.md).
   # backend "s3" { ... key = "clusters/server3/secrets/terraform.tfstate" ... }
 }
 

@@ -21,13 +21,13 @@
     {
       "id": 2,
       "prompt": "I changed only gitops/helm-values/server3/loki.yaml to raise retention and pushed it 20 minutes ago. ArgoCD says loki is Synced and Healthy. Is the new retention live?",
-      "expected_output": "Does not trust Synced: compares the app's status.sync.revisions with git rev-parse origin/main, recognises the stale multi-source values cache, checks git log for other unsynced commits before a hard refresh, hard-refreshes and syncs once, then verifies the running config rather than the pin.",
+      "expected_output": "Does not trust Synced alone: reads which commit was deployed from status.operationState.syncResult.revisions and compares it with the commit of the change, knows that ArgoCD deploys a values-only change by itself within about 10 minutes, does not blame a stale cache, and verifies the running config rather than the badge.",
       "files": [],
       "expectations": [
-        "Compares status.sync.revision(s) with git rev-parse origin/main",
-        "Names the values-only stale multi-source cache as the reason Synced can be wrong",
-        "Warns that a hard refresh reconciles every app with unsynced commits and checks git log first",
-        "Triggers exactly one sync and does not loop syncs",
+        "Compares the deployed commit (operationState.syncResult.revisions) with the commit of the change on origin/main",
+        "Does not blame a stale values cache: a values-only change is synced automatically within about 10 minutes",
+        "If it proposes a hard refresh, warns that it reconciles every app with unsynced commits and checks git log first",
+        "Triggers at most one sync and does not loop syncs",
         "Verifies on the cluster (rendered config or running pod), not by the Synced badge"
       ]
     },

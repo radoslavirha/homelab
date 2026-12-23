@@ -19,30 +19,6 @@ in the private knowledge base (skill `knowledge-base`).
 
 ---
 
-## Contents
-
-- The object model
-- Naming
-- The configuration graph
-- Token shape
-- Roles form a ladder
-- Applications
-- `kind` — what sort of client an entry is
-- Client-only applications — one token, several APIs
-- OpenBao
-- Mealie
-- Open WebUI
-- Headlamp
-- Adding an application
-- Adding or changing a role
-- Onboarding a household member
-- The CI user `claude-ci`
-- The E2E test user
-- The login surface
-- Adding a social source
-- Operational notes
-- Where things live
-
 ## The object model
 
 | Object | What it is | What it isolates |
@@ -447,7 +423,7 @@ What the chart does with it:
 - **No `meta_launch_url`, no logout URI, no host.** The callback belongs to the tool, via `redirectUris`.
 
 **One client, every environment.** A `client` or `device` entry renders exactly one Application whose
-`aud` names every API in every environment it lists — 13 entries for `postman`. One login, one token,
+`aud` names every API in every environment it lists. One login, one token,
 every API. `api` entries are unchanged: still one Application per environment.
 
 What that costs, stated once: the `roles` claim is `app.role` and carries no environment, so a token
@@ -583,8 +559,8 @@ the UI, *Copy token* from the user menu, then `bao login <token>`.
 
 ### Setting it up
 
-Once, after the blueprint has landed. On a fresh server3 this is [docs/iac.md](iac.md) step 6, the last
-step of the build.
+Once, after the blueprint has landed. On a fresh server3 this is the last step of the build
+([quickstart.md](quickstart.md)).
 
 ```bash
 # Admin session — userpass or root, NOT oidc (this is what creates it)
@@ -863,9 +839,8 @@ Edit [`gitops/helm-values/server3/authentik-blueprints.yaml`](../gitops/helm-val
       - { stage: local }       # localPort: 5173 by default
 ```
 
-Then sync `authentik-server3` in ArgoCD (Hard Refresh first — a values-only commit can read `Synced`
-against a stale cache), wait ~45s for the worker to apply the blueprint, and add users to the new
-groups in the UI.
+Then push, wait until ArgoCD has synced `authentik-server3` (up to about 10 minutes) and the worker has
+applied the blueprint ([Operational notes](#operational-notes)), and add users to the new groups in the UI.
 
 The chart refuses to render an application with no roles: an Application with no policy binding is
 readable by **every** user, because Authentik fails open there.
@@ -1401,8 +1376,8 @@ unlicensed. So people enroll with a password and link social accounts afterwards
 
 ## Operational notes
 
-- **ArgoCD does not auto-deploy here.** Pushing is not deploying — Hard Refresh, then Sync, then wait
-  for the worker.
+- **A synced ConfigMap is not an applied blueprint.** ArgoCD syncs a push by itself within about 10
+  minutes; the worker applies it after that, on its own schedule.
 - **Do not run `ak apply_blueprint` by hand while the scheduled apply is running.** Two importers on
   the same blueprint contend on row locks, and the loser sets `BlueprintInstance.status` to `error`
   even though the content is fine — observed repeatedly on 2026-09-09, recovering to `successful` on
@@ -1475,5 +1450,5 @@ unlicensed. So people enroll with a password and link social accounts afterwards
 | **Application / role matrix** | [`gitops/helm-values/server3/authentik-blueprints.yaml`](../gitops/helm-values/server3/authentik-blueprints.yaml) |
 | Blueprint chart | [`gitops/helm-charts/authentik-blueprints/`](../gitops/helm-charts/authentik-blueprints/) |
 | Secrets + HTTPRoute | [`gitops/k8s-manifests/server3/authentik/`](../gitops/k8s-manifests/server3/authentik/) |
-| OpenBao KV path | `secret/server3/authentik` — see [docs/iac.md](iac.md) step 4 |
-| OpenBao side of OpenBao's OIDC login | [`iac/clusters/server3/vault-config/`](../iac/clusters/server3/vault-config/main.tf) — [docs/iac.md](iac.md) step 6 |
+| OpenBao KV path | `secret/server3/authentik` — see [secrets.md](secrets.md#server3authentik) |
+| OpenBao side of OpenBao's OIDC login | [`iac/clusters/server3/vault-config/`](../iac/clusters/server3/vault-config/main.tf) — [quickstart.md](quickstart.md) |

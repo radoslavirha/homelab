@@ -18,7 +18,7 @@
 - `ds/cilium` is only unambiguous on a single-node cluster
 - macOS host lacks `timeout`
 - Applying part of the policy set causes an outage
-- A green Synced badge can hide an undeployed change
+- A green Synced badge does not say which commit runs
 - The redirect from `qr-manager-api /<slug>` points at user data
 
 Read this before declaring a signal missing or a component broken.
@@ -128,12 +128,11 @@ to deny-by-default. An egress rule applied without the DNS rule denies DNS immed
 policy set under `gitops/k8s-manifests/server1/network-policies/<environment>/` is one unit. This
 skill never applies policy — it observes; changes go through the `network-egress` skill.
 
-## A green Synced badge can hide an undeployed change
+## A green Synced badge does not say which commit runs
 
-Irrelevant to probing, relevant the moment a probe result leads to a manifest change. Most apps
-deploy a push within ~3 min, but values-only commits hit a stale multi-source cache and read
-`Synced` while serving the old values — compare `status.sync.revision(s)` with
-`git rev-parse origin/main`. The network-policies Applications are manual-sync and deploy nothing
+Irrelevant to probing, relevant the moment a probe result leads to a manifest change. Apps
+deploy a push by themselves within about 10 minutes; `status.operationState.syncResult.revisions`
+names the commit that was deployed. The network-policies Applications are manual-sync and deploy nothing
 until synced.
 
 ## The redirect from `qr-manager-api /<slug>` points at user data

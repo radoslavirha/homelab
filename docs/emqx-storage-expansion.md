@@ -13,20 +13,6 @@ values-file defects, which live in the shared `gitops/helm-values/emqx.yaml` and
 **Scope:** the size of the EMQX data volume on server1 and server2, and two values-file defects found alongside it. Enabling `emqx_prometheus` is a separate item (`4.2` in the dashboard plan) and is deliberately out of scope.
 **Audience:** whoever picks this up next. Everything below was verified against the live clusters on 2026-08-14; re-verify before acting, the numbers move.
 
-## Contents
-
-- How this surfaced
-- Verified current state
-- Two defects in the values file, independent of sizing
-- Is expansion actually needed?
-- Why this is not a one-line values change
-- Options
-- Procedure for option A
-- Verification
-- Rollback
-- Open questions for whoever picks this up
-- Do not
-
 ## How this surfaced
 
 Not from an incident. The `Platform` Grafana dashboard's storage panel showed the EMQX volume at ~100%, which turned out to be Longhorn reporting *blocks allocated*, not *bytes used* — see [observability.md](observability.md#dashboards). Chasing that false alarm turned up the real finding: the volume is **20 MiB**, and nobody chose that number.
@@ -104,10 +90,11 @@ keep `kubectl rollout undo` ready.
 
 **1. Land the values change** — the two defect fixes plus the new size — and commit.
 
-**2. Hard-refresh the app.** `emqx.yaml` is a `$values` ref source against a chart pinned at `5.8.9`, so repo-server can serve a cached manifest against the new sha. This is the failure mode documented in the dashboard plan; skipping it produces a "Synced" app running the old spec.
+**2. Wait until ArgoCD has picked up the commit**, up to about 10 minutes after the push. This must name it, or a later one:
 
 ```bash
-kubectl -n argocd annotate app emqx-<cluster> argocd.argoproj.io/refresh=hard --overwrite
+kubectl --context admin@server3 -n argocd get application emqx-<cluster> \
+  -o jsonpath='{.status.operationState.syncResult.revisions}{"\n"}'
 ```
 
 **3. Expand the live PVC.** Do this *before* replacing the StatefulSet, so the two never disagree:

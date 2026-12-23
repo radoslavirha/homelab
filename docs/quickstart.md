@@ -1,222 +1,271 @@
 ---
 type: guide
-description: Every command to provision the homelab clusters from zero, in order.
+description: The one runbook for provisioning the homelab clusters from zero and for adding a cluster, every command in order.
 tags: [iac, kubernetes, secrets, gitops, talos, openbao, argocd, authentik]
 ---
 
 # Quick Start
 
-All commands to provision the homelab from zero. Fill in values marked `<like-this>`.
+All commands to provision the homelab from zero, and to add a cluster to it. Fill in values marked `<like-this>`.
+Run them from the root of the main checkout: the credentials and the Terraform state are written there and are not in
+git.
 
-For the background, rationale, and troubleshooting see the [reference docs](#reference-docs) at the bottom.
+What the secrets contain and the commands that seed them are in [secrets.md](secrets.md). Reasons, traps and upgrades of
+the Terraform side are in [iac.md](iac.md).
 
----
+## Before you start
 
-## Contents
+```bash
+brew install terraform kubectl helm siderolabs/tap/talosctl argocd openbao jq
+```
 
-- Server3
-- Server2 / Server1
-- Reference docs
+Each `bootstrap` stage writes a kubeconfig with one context, `admin@<cluster>`. Merge the three once per shell and name
+the cluster in every command:
+
+```bash
+C="$PWD/iac/clusters"
+export KUBECONFIG="$C/server1/credentials/kubeconfig:$C/server2/credentials/kubeconfig:$C/server3/credentials/kubeconfig"
+```
 
 ## Server3
 
-Server3 hosts OpenBao, ArgoCD, and the observability stack. Provision it first.
+Server3 hosts OpenBao, ArgoCD, Authentik and the observability stack. Provision it first.
 
 ### Step 1 — Talos cluster
 
-```bash
-cd iac/clusters/server3/bootstrap && terraform init && terraform apply -auto-approve
-```
-
-Before the next step, update two config files:
+Boot the node from the Talos image of its schematic ([iac.md](iac.md#talos-schematic-ids)), then look up its disks:
 
 ```bash
-# Find the network interface name (e.g. enp3s0):
-talosctl get links -n <server3-ip>
-# → update devices: in iac/clusters/server3/helm-values/cilium.yaml
-
-# Find the Longhorn data disk (the non-OS disk):
-talosctl get disks -n <server3-ip>
-# → update longhorn_disks: in iac/clusters/server3/bootstrap/main.tf
+talosctl get disks -n <server3-ip> --insecure
 ```
+
+In `iac/clusters/server3/bootstrap/main.tf` set `install_disk_selector` (the OS disk) and `longhorn_disks` (the data
+disk). Then:
+
+```bash
+(cd iac/clusters/server3/bootstrap && terraform init && terraform apply -auto-approve)
+
+# The name of the network interface:
+talosctl --talosconfig "$C/server3/credentials/talosconfig" get links -n <server3-ip>
+```
+
+Put that name into `devices:` in `iac/clusters/server3/helm-values/cilium.yaml`.
 
 ### Step 2 — Platform (Cilium + Longhorn + Gateway API)
 
 ```bash
-cd iac/clusters/server3/platform && terraform init && terraform apply -auto-approve
+(cd iac/clusters/server3/platform && terraform init && terraform apply -auto-approve)
 ```
 
 ### Step 3 — OpenBao
 
 ```bash
-cd iac/clusters/server3/vault && terraform init && terraform apply -auto-approve
+(cd iac/clusters/server3/vault && terraform init && terraform apply -auto-approve)
 
-# Init — save all 5 unseal keys and the root token somewhere safe (cannot be recovered):
-kubectl exec -n openbao openbao-0 -- bao operator init
+# Init, once. Save all 5 unseal keys and the root token: they cannot be recovered.
+kubectl --context admin@server3 exec -n openbao openbao-0 -- bao operator init
 
-# Unseal (run 3 times with 3 different keys from the init output):
-kubectl exec -n openbao openbao-0 -- bao operator unseal <key-1>
-kubectl exec -n openbao openbao-0 -- bao operator unseal <key-2>
-kubectl exec -n openbao openbao-0 -- bao operator unseal <key-3>
+# Unseal, with 3 different keys from the init output:
+kubectl --context admin@server3 exec -n openbao openbao-0 -- bao operator unseal <key-1>
+kubectl --context admin@server3 exec -n openbao openbao-0 -- bao operator unseal <key-2>
+kubectl --context admin@server3 exec -n openbao openbao-0 -- bao operator unseal <key-3>
 
-# Connect and configure:
-kubectl port-forward -n openbao svc/openbao 8200:8200 &
+# Connect. The port-forward stays open through step 6.
+kubectl --context admin@server3 port-forward -n openbao svc/openbao 8200:8200 &
 export BAO_ADDR=http://127.0.0.1:8200
 bao login <root-token>
 
 bao secrets enable -path=secret kv-v2
 
+# Kubernetes auth and the read-only role that ESO logs in with:
 bao auth enable -path=kubernetes-server3 kubernetes
 bao write auth/kubernetes-server3/config \
   kubernetes_host="https://kubernetes.default.svc:443"
 
-bao policy write read-secrets - <<'EOF'
+bao policy write read-secrets - <<'POLICY'
 path "secret/data/*" { capabilities = ["read"] }
-EOF
+POLICY
 
 bao write auth/kubernetes-server3/role/external-secrets \
   bound_service_account_names=external-secrets \
   bound_service_account_namespaces=external-secrets \
   policies=read-secrets \
   ttl=24h
+
+# Admin login, so that later sessions do not need the root token:
+bao auth enable userpass
+bao policy write admin - <<'POLICY'
+path "*" { capabilities = ["create", "read", "update", "delete", "list", "sudo"] }
+POLICY
+bao write auth/userpass/users/<username> password=<password> policies=admin
 ```
 
-### Step 4 — Seed all server3 secrets (one session)
+Keep the userpass login even with OIDC (step 7): Authentik's secrets come from OpenBao, so OpenBao must stay
+administrable without Authentik.
 
-Do this in one block — all three paths must exist before ArgoCD syncs.
+### Step 4 — Seed the server3 secrets
+
+In the same session. These paths must exist before ArgoCD syncs; the commands are in [secrets.md](secrets.md):
+
+- `secret/server3/argocd`
+- `secret/server3/cert-manager`
+- `secret/server3/external-dns`
+- `secret/server3/cloudflared`
+- `secret/server3/authentik`
+- `secret/server3/grafana`, with `alert-webhook-url`
+- `secret/server3/homelab-dashboard-ui-unifi`
+- `secret/otel-gateway/auth-token`, once for all clusters
+- `secret/server3/grafana-image-renderer`, optional
 
 ```bash
-# ArgoCD admin password (bcrypt hash):
-htpasswd -bnBC 10 "" <your-password> | tr -d ':\n'   # copy the output as HASH
-bao kv put secret/server3/argocd adminPasswordHash='<bcrypt-hash>'
-
-# Grafana admin:
-bao kv put secret/server3/grafana \
-  admin-user=admin \
-  admin-password=<strong-password>
-
-# ExternalDNS — UniFi API key:
-bao kv put secret/server3/external-dns api-key=<unifi-api-key>
-# Authentik — identity provider. secret-key encrypts stored tokens and is a FIRST-CLASS BACKUP
-# ARTEFACT: a Postgres restore without the identical key yields credentials that do not decrypt.
-# Never rotate it. The three bootstrap values create `akadmin` on first startup ONLY.
-bao kv put secret/server3/authentik \
-  secret-key=$(openssl rand -base64 60 | tr -d '\n') \
-  postgres-password=<strong-password> \
-  bootstrap-password=<strong-password> \
-  bootstrap-token=$(openssl rand -base64 32 | tr -d '=+/') \
-  bootstrap-email=<admin-email>
-
-
-# cert-manager — Cloudflare API token for ACME DNS-01 (Zone:DNS:Edit + Zone:Zone:Read on irha.cz).
-# Created by hand in the Cloudflare dashboard, one token per cluster — see docs/secrets.md.
-bao kv put secret/server3/cert-manager api-token=<cloudflare-token>
-
-# Shared OTLP bearer token — used by every cluster's k8s-monitoring OTLP destination.
-# Lives at a non-cluster path; server2 ESO policy has an explicit read grant for it.
-bao kv put secret/otel-gateway/auth-token token=$(openssl rand -base64 32 | tr -d '=+/')
-
-# Verify:
 bao kv list secret/server3
 bao kv list secret/otel-gateway
 ```
 
 ### Step 5 — ArgoCD
 
-```bash
-# Port-forward from step 3 must still be running:
-export VAULT_ADDR=http://127.0.0.1:8200
-export VAULT_TOKEN=$(cat ~/.vault-token)
+Terraform reads the hash of the admin password from OpenBao, so the port-forward from step 3 must still be running.
 
-cd iac/clusters/server3/apps && terraform init && terraform apply -auto-approve
+```bash
+export VAULT_ADDR=http://127.0.0.1:8200
+export VAULT_TOKEN=$(cat ~/.vault-token)   # written by `bao login`
+
+(cd iac/clusters/server3/apps && terraform init && terraform apply -auto-approve)
 ```
 
-### Step 6 — GitOps stages
+### Step 6 — GitOps
 
-Two manual applies. `Bootstrap.yaml` is a meta App-of-Apps that discovers every Root App under `roots/` and orders deploys with sync waves (1 → 4). Each wave waits for the previous wave's Root Apps to reach Healthy before starting.
+Two applies by hand. `Bootstrap.yaml` finds every Root App and starts them in sync waves; which wave holds what, and
+why, is in [gitops/README.md](../gitops/README.md#sync-waves).
 
 ```bash
-export KUBECONFIG=iac/clusters/server3/credentials/kubeconfig
+# 1. ArgoCD manages itself
+kubectl --context admin@server3 apply -f gitops/argocd-manifests/ArgoCD.yaml
 
-# 1. ArgoCD self-management
-kubectl apply -f gitops/argocd-manifests/ArgoCD.yaml
-
-# 2. Bootstrap meta App-of-Apps
-kubectl apply -f gitops/argocd-manifests/Bootstrap.yaml
+# 2. Everything else
+kubectl --context admin@server3 apply -f gitops/argocd-manifests/Bootstrap.yaml
 
 # Watch progress:
-kubectl get applications -n argocd -w
+kubectl --context admin@server3 get applications -n argocd -w
 ```
 
-Wave layout:
+**On a build from zero** the waves stop in three places. Read from the manifests and ArgoCD's health checks, never tried:
 
-|Wave|Root App(s)|Purpose|
-|----|-----------|-------|
-|1|`RootInfra`|ESO + CRDs|
-|2|`RootGateway`, `server3/RootDashboards`|Traefik + ExternalDNS · OpenBao HTTPRoute|
-|3|`RootObservability`, `server3/RootObservability`, `server3/RootIdentity`, `RootIoT`, `RootDatabases`, `RootDashboards`|k8s-monitoring · LGTM · Authentik · IoT · MongoDB · UI dashboards|
-|4|`RootApps`|Custom apps (miot-bridge, interactive-map-feeder, qr-manager, knowledge-base-api)|
+- **Wave 1 needs server1 and server2 registered.** An ApplicationSet that names a cluster ArgoCD does not know is
+  Degraded, and the next wave does not start. Run steps 1–5 of [both clusters](#server1-server2-or-a-new-cluster) before
+  `Bootstrap.yaml`. The hostnames of server3 do not work yet, so go through port-forwards: for OpenBao the one from
+  step 3, with `BAO_ADDR=http://127.0.0.1:8200`; for ArgoCD these flags on each `argocd` command, without a hostname:
+
+  ```bash
+  argocd login --username admin \
+    --port-forward --port-forward-namespace argocd --kube-context admin@server3 --plaintext
+  ```
+
+- **Wave 2 needs `secret/server3/authentik-outpost`.** The outpost is part of Traefik's Application and its
+  `ExternalSecret` comes first, so without it Traefik is not applied, and the OpenBao route of the same wave needs
+  Traefik. Authentik creates the token, but starts in wave 3. Start it by hand, then seed the token of every cluster
+  ([secrets.md](secrets.md)):
+
+  ```bash
+  kubectl --context admin@server3 apply -f gitops/argocd-manifests/roots/server3/RootIdentity.yaml
+  # The UI, until auth.irha.cz works: http://127.0.0.1:9000
+  kubectl --context admin@server3 port-forward -n authentik svc/authentik-server 9000:80
+  ```
+
+- **Wave 3 needs step 7.** Grafana mounts the InfluxDB token that a Job on server1 writes to OpenBao, and the role of that
+  Job comes from step 7. Waves 4 and 5 come after Grafana is Healthy.
+
+A sync that misses something fails, and after 5 retries, about 5 minutes, ArgoCD does not try the same commit again. So
+after seeding the outpost tokens, and again after step 7, sync each failed Application once, `bootstrap` last:
+
+```bash
+kubectl --context admin@server3 get applications -n argocd -o json \
+  | jq -r '.items[] | select(.status.operationState.phase | IN("Failed", "Error")) | .metadata.name'
+argocd app sync <name>   # with the port-forward flags above, until argocd.server3.homelab.irha.cz works
+```
 
 ### Step 7 — OpenBao configuration (after Authentik is up)
 
-Terraform `vault-config` stage; today it adds OIDC login to OpenBao via Authentik. **It cannot run
-earlier**: the OIDC client secret is generated by Authentik, so `authentik-server3` must be Healthy and
-its blueprint must have created the `openbao-server3-production` provider (~15 min after sync).
+The `vault-config` stage adds the OIDC login through Authentik and the roles of the provisioner Jobs. **It cannot run
+earlier**: Authentik generates the client secret, so `authentik-server3` must be Healthy and its blueprint must have
+created the provider `openbao-server3-production`.
 
 ```bash
-# Admin session — userpass or root, never oidc (this step creates it):
-export VAULT_ADDR=https://vault.server3.homelab.irha.cz
-bao login -method=userpass username=<username>
-export VAULT_TOKEN=$(cat ~/.vault-token)
-
 # Provider exists? 404 until the blueprint has landed:
 curl -s -o /dev/null -w '%{http_code}\n' \
   https://auth.irha.cz/application/o/openbao-server3-production/.well-known/openid-configuration
 
-# Client secret: Authentik → Applications → Providers → openbao-server3-production → Edit
-read -rs S && bao kv put secret/server3/openbao oidc-client-secret="$S"; unset S
-
-cd iac/clusters/server3/vault-config && terraform init && terraform plan && terraform apply
+# Admin session: userpass or root, never oidc, which this step creates
+export BAO_ADDR=https://vault.server3.homelab.irha.cz VAULT_ADDR=https://vault.server3.homelab.irha.cz
+bao login -method=userpass username=<username>
+export VAULT_TOKEN=$(cat ~/.vault-token)
 ```
 
-Then add yourself to `openbao-server3-production-admin` in Authentik and log in on
-`https://vault.server3.homelab.irha.cz/ui/` with method **OIDC** — see [identity.md](identity.md#openbao).
+Seed what exists only now, with the commands in [secrets.md](secrets.md): `secret/server3/openbao`, and
+`secret/server3/authentik-outpost` if step 6 did not. Then:
+
+```bash
+(cd iac/clusters/server3/vault-config && terraform init && terraform plan && terraform apply)
+```
+
+The stage also creates the role of server1's provisioner Jobs, on the mount `kubernetes-server1`. Until step 3 of server1
+has created that mount, the apply ends in an error on this role.
+
+Add yourself to `openbao-server3-production-admin` in Authentik and log in on
+`https://vault.server3.homelab.irha.cz/ui/` with the method **OIDC**. More: [identity.md](identity.md#openbao).
 
 ---
 
-## Server2 / Server1
+## Server1, server2 or a new cluster
 
-Run steps 1–6 for each cluster. Server3 must be fully operational first.
+Run all steps for each cluster. Server3 must be fully operational first, except on a build from zero: there step 6 of
+server3 says when.
+
+### A new cluster only — its files
+
+Copy server2's files, which are those of a cluster with the platform and no datastore, and change every value that names
+server2 or its address:
+
+- `iac/clusters/server2/` (stages `bootstrap` and `platform`, `helm-values/`): `cluster_name`, `controlplane_ips`,
+  `install_disk_selector`, `longhorn_disks`, `talos_schematic_id`, `apiserver_oidc`, and `devices:` in
+  `helm-values/cilium.yaml`. Leave out `credentials/`, the state files and `.terraform/`.
+- `gitops/helm-values/server2/` and `gitops/k8s-manifests/server2/`, without `ollama/`.
+- The Authentik entries of the UIs, per cluster: skill `authentik-blueprints`.
 
 ### Step 1 — Talos cluster
 
+As on server3, with `<cluster>`:
+
 ```bash
-cd iac/clusters/<cluster>/bootstrap && terraform init && terraform apply -auto-approve
+talosctl get disks -n <cluster-ip> --insecure
+# → install_disk_selector and longhorn_disks in iac/clusters/<cluster>/bootstrap/main.tf
 
-# Update config values before the next step:
-talosctl get links -n <cluster-ip>
-# → update devices: in iac/clusters/<cluster>/helm-values/cilium.yaml
+(cd iac/clusters/<cluster>/bootstrap && terraform init && terraform apply -auto-approve)
 
-talosctl get disks -n <cluster-ip>
-# → update longhorn_disks: in iac/clusters/<cluster>/bootstrap/main.tf
+talosctl --talosconfig "$C/<cluster>/credentials/talosconfig" get links -n <cluster-ip>
+# → devices: in iac/clusters/<cluster>/helm-values/cilium.yaml
 ```
 
 ### Step 2 — Platform
 
 ```bash
-cd iac/clusters/<cluster>/platform && terraform init && terraform apply -auto-approve
-kubectl config use-context <cluster>
+(cd iac/clusters/<cluster>/platform && terraform init && terraform apply -auto-approve)
 ```
 
-### Step 3 — Configure OpenBao (single session — do not interrupt)
+### Step 3 — Configure OpenBao
+
+Steps 3 and 4 are one session, and both come before the cluster is added to any ApplicationSet: ESO reads the secrets on
+its first sync.
+
+OpenBao checks each login from the new cluster with that cluster's API server (TokenReview), and needs a token of its own
+for that. Without it every ESO login ends in `403`.
 
 ```bash
-# Collect token reviewer JWT from the new cluster:
-kubectl create serviceaccount openbao-token-reviewer -n kube-system
-kubectl create clusterrolebinding openbao-token-reviewer \
+kubectl --context admin@<cluster> create serviceaccount openbao-token-reviewer -n kube-system
+kubectl --context admin@<cluster> create clusterrolebinding openbao-token-reviewer \
   --clusterrole=system:auth-delegator \
   --serviceaccount=kube-system:openbao-token-reviewer
-kubectl apply -f - <<'EOF'
+kubectl --context admin@<cluster> apply -f - <<'MANIFEST'
 apiVersion: v1
 kind: Secret
 metadata:
@@ -225,134 +274,113 @@ metadata:
   annotations:
     kubernetes.io/service-account.name: openbao-token-reviewer
 type: kubernetes.io/service-account-token
-EOF
+MANIFEST
 
-REVIEWER_JWT=$(kubectl get secret openbao-token-reviewer -n kube-system \
+REVIEWER_JWT=$(kubectl --context admin@<cluster> get secret openbao-token-reviewer -n kube-system \
   -o jsonpath='{.data.token}' | base64 -d)
-CLUSTER_CA=$(kubectl get configmap kube-root-ca.crt -n kube-system \
+CLUSTER_CA=$(kubectl --context admin@<cluster> get configmap kube-root-ca.crt -n kube-system \
   -o jsonpath='{.data.ca\.crt}')
 
-# Open an OpenBao session on server3:
-# (if vault.server3.homelab.irha.cz DNS is not yet resolving, port-forward instead:
-#  kubectl port-forward -n openbao svc/openbao 8200:8200 --context server3 &
-#  export BAO_ADDR=http://127.0.0.1:8200)
 export BAO_ADDR=https://vault.server3.homelab.irha.cz
-bao login <root-token>
+bao login -method=userpass username=<username>
 
-# Register auth mount for this cluster:
+# One mount per cluster, never shared:
 bao auth enable -path=kubernetes-<cluster> kubernetes
 bao write auth/kubernetes-<cluster>/config \
   kubernetes_host="https://<controlplane-ip>:6443" \
   kubernetes_ca_cert="$CLUSTER_CA" \
   token_reviewer_jwt="$REVIEWER_JWT"
 
-# ESO read-only policy + role:
-bao policy write <cluster>-external-secrets - <<'EOF'
-path "secret/data/<cluster>/*"     { capabilities = ["read"] }
-path "secret/metadata/<cluster>/*" { capabilities = ["read", "list"] }
-EOF
+# ESO, read-only. otel-gateway holds the OTLP token that every cluster shares:
+bao policy write <cluster>-external-secrets - <<'POLICY'
+path "secret/data/<cluster>/*"        { capabilities = ["read"] }
+path "secret/metadata/<cluster>/*"    { capabilities = ["read", "list"] }
+path "secret/data/otel-gateway/*"     { capabilities = ["read"] }
+path "secret/metadata/otel-gateway/*" { capabilities = ["read", "list"] }
+POLICY
 bao write auth/kubernetes-<cluster>/role/external-secrets \
   bound_service_account_names=external-secrets \
   bound_service_account_namespaces=external-secrets \
   policies=<cluster>-external-secrets \
   ttl=1h
-
-# Provisioner write policy (for PostSync credential Jobs):
-# `read` + `patch` + metadata `list` are needed so provisioner Jobs can check whether
-# credentials already exist (idempotency) before deciding to create or rotate them.
-bao policy write <cluster>-provisioner - <<'EOF'
-path "secret/data/<cluster>/*"     { capabilities = ["create", "read", "update", "patch"] }
-path "secret/metadata/<cluster>/*" { capabilities = ["read", "list"] }
-EOF
 ```
 
-There is **no provisioner token to mint**. The Jobs log in with Kubernetes auth, like ESO. The
-matching role is Terraform — `kubernetes_provisioner_roles` in
-`iac/clusters/server3/vault-config/main.tf`, applied in the last stage below. A cluster that runs no
-provisioner Jobs declares nothing and needs no role.
-
-### Step 4 — Seed all cluster secrets (one block)
+**Only on a cluster with datastores, today server1.** Provisioner Jobs write the credentials they create back to OpenBao.
+`read`, `patch` and the metadata `list` let a Job see whether a credential exists before it creates or rotates one:
 
 ```bash
-# ExternalDNS — UniFi API key:
-bao kv put secret/<cluster>/external-dns api-key=<unifi-api-key>
+bao policy write <cluster>-provisioner - <<'POLICY'
+path "secret/data/<cluster>/*"     { capabilities = ["create", "read", "update", "patch"] }
+path "secret/metadata/<cluster>/*" { capabilities = ["read", "list"] }
+POLICY
 
-# cert-manager — Cloudflare API token for ACME DNS-01. One token per cluster, created by
-# hand in the Cloudflare dashboard. See docs/secrets.md for the exact permission set.
-bao kv put secret/<cluster>/cert-manager api-token=<cloudflare-token>
+# ESO PushSecrets write each PostgreSQL role's generated password once. A push also writes
+# KV metadata, which the policy above does not grant:
+bao policy write server1-postgres-push - <<'POLICY'
+path "secret/data/server1/postgres/*"     { capabilities = ["create", "read", "update"] }
+path "secret/metadata/server1/postgres/*" { capabilities = ["create", "read", "update"] }
+POLICY
+```
 
-# InfluxDB2 admin credentials:
-bao kv put secret/<cluster>/influxdb2 \
-  admin-password=<password> \
-  admin-token=$(openssl rand -base64 24 | tr -d '=+/')
+There is no provisioner token to mint: the Jobs log in with Kubernetes auth, like ESO. Their role is Terraform,
+`kubernetes_provisioner_roles` in `iac/clusters/server3/vault-config/main.tf`. It sits on the mount created above, so
+apply that stage again now, as in step 7 of server3. On a build from zero step 7 is still to come and does it. A cluster
+without provisioner Jobs needs no role.
 
-# EMQX dashboard credentials:
-bao kv put secret/<cluster>/emqx \
-  dashboard-username=admin \
-  dashboard-password=<password>
+### Step 4 — Seed the cluster's secrets
 
-# MongoDB root password:
-bao kv put secret/<cluster>/mongodb \
-  root-password=<password>
+Only the paths whose workload runs on this cluster; the commands are in [secrets.md](secrets.md).
 
-# Verify:
+Every cluster:
+
+- `secret/<cluster>/cert-manager`
+- `secret/<cluster>/external-dns`
+- `secret/<cluster>/authentik-outpost`, once Authentik is up: it creates the token
+
+server1 only:
+
+- `secret/server1/cloudflared`
+- `secret/server1/influxdb2`
+- `secret/server1/emqx`
+- `secret/server1/mongodb`
+- `secret/server1/mealie`
+- `secret/server1/open-webui`
+- `secret/server1/production/knowledge-base-api-github`
+- `secret/server1/production/knowledge-base-mcp-authentik`
+
+```bash
 bao kv list secret/<cluster>
 ```
 
 ### Step 5 — Register in ArgoCD
 
 ```bash
-# Log in to server3 ArgoCD first (required by `argocd cluster add`).
-# Admin password was seeded in OpenBao at secret/server3/argocd (bcrypt hash) during
-# server3 step 4; use the plaintext value you hashed.
-argocd login argocd.server3.homelab.irha.cz --username admin --password <plaintext-admin-password> --grpc-web
+# Asks for the admin password whose hash is in secret/server3/argocd:
+argocd login argocd.server3.homelab.irha.cz --username admin --grpc-web
 
-argocd cluster add <context-name> --name <cluster>
-argocd cluster list   # note the SERVER URL for step 6
+argocd cluster add admin@<cluster> --name <cluster>
+argocd cluster list   # the SERVER URL is needed in step 6
 ```
 
 ### Step 6 — Activate GitOps
 
-Add the new cluster to each ApplicationSet. Edit each file listed below and add one entry under `spec.generators[0].list.elements`:
+server1 and server2 are in the ApplicationSets already. For a new cluster add an element under
+`spec.generators[0].list.elements` of each ApplicationSet it should get:
 
 ```yaml
 - cluster: <cluster>
   clusterServer: <server-url>   # from: argocd cluster list
 ```
 
-Files to update:
+A cluster with the platform and nothing else is in all of `infra/`, `observability/` and `dashboards/` under
+`gitops/argocd-manifests/apps/`, and in `gateway/ExternalDNS.yaml` and `gateway/Traefik.yaml`. Add it to
+`gateway/Cloudflared.yaml` only if it publishes a name to the internet: that needs a tunnel and
+`secret/<cluster>/cloudflared` ([public-exposure.md](public-exposure.md)). Every other ApplicationSet is for a workload
+that runs on one cluster.
 
-```
-gitops/argocd-manifests/apps/infra/ESO.yaml
-gitops/argocd-manifests/apps/gateway/Traefik.yaml
-gitops/argocd-manifests/apps/gateway/ExternalDNS.yaml
-gitops/argocd-manifests/apps/observability/K8sMonitoring.yaml
-gitops/argocd-manifests/apps/iot/InfluxDB2.yaml
-gitops/argocd-manifests/apps/iot/EMQX.yaml
-gitops/argocd-manifests/apps/databases/MongoDB.yaml
-gitops/argocd-manifests/apps/dashboards/Headlamp.yaml
-gitops/argocd-manifests/apps/dashboards/Hubble.yaml
-gitops/argocd-manifests/apps/dashboards/Longhorn.yaml
-```
-
-Commit and push. Bootstrap on server3 already owns every Root App; adding the new cluster element triggers ArgoCD to generate one `Application` per stage for the new cluster. ApplicationSet sync is parallel across stages — ordering is enforced by resource-level sync waves inside each app (ExternalSecret retries, HTTPRoute `sync-wave: "100"`, Telegraf `sync-wave: "1"`, etc.), not by per-commit staging.
-
-Monitor:
+Commit and push. ArgoCD creates one Application per ApplicationSet; no Root App is applied again.
 
 ```bash
-argocd app list | grep <cluster>
-kubectl wait --for=condition=Ready clusterSecretStore/openbao \
-  -n external-secrets --context <cluster> --timeout=120s
+kubectl --context admin@server3 get applications -n argocd | grep <cluster>
+kubectl --context admin@<cluster> wait --for=condition=Ready clusterSecretStore/openbao --timeout=120s
 ```
-
----
-
-## Reference docs
-
-| What | Where |
-|------|-------|
-| Full Terraform guide, module variables, destroying clusters | [docs/iac.md](iac.md) |
-| Full secrets reference — what each path contains and why | [docs/secrets.md](secrets.md) |
-| LGTM observability stack architecture | [docs/observability.md](observability.md) |
-| Per-app credential provisioning (PostSync Jobs) | [docs/provisioning.md](provisioning.md) |
-| ArgoCD app-of-apps structure, adding apps, adding clusters | [gitops/README.md](../gitops/README.md) |

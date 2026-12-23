@@ -13,7 +13,7 @@ terraform {
     talos = { source = "siderolabs/talos" }
   }
 
-  # TODO: migrate to MinIO S3 backend once the server3 cluster is running.
+  # State is a local file. A remote backend is still wanted, nothing is built for it (docs/iac.md).
   # backend "s3" {
   #   bucket                      = "terraform-state"
   #   key                         = "clusters/server1/bootstrap/terraform.tfstate"

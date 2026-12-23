@@ -3,7 +3,7 @@
 # ServiceAccount token instead of carrying a hand-minted KV token.
 #
 # Only the ROLE is managed here. The `kubernetes-<cluster>` auth MOUNT, its config and the
-# `external-secrets` role stay on the CLI (docs/iac.md § 3.c-3.d), for two reasons:
+# `external-secrets` role stay on the CLI (docs/quickstart.md), for two reasons:
 #
 #   1. Ordering. ESO must be able to log in before the first ArgoCD Application carrying an
 #      ExternalSecret syncs — and this stage runs LAST, after authentik-server3 is Healthy,
