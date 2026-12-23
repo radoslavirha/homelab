@@ -989,6 +989,14 @@ failure in one cannot take the other down.
 
 ## The E2E test user
 
+Three permanent users, kept apart by where they sign in and what they may open:
+
+| User | Signs in from | Access |
+|---|---|---|
+| `claude` | the operator's machine | local, sandbox, and production where a test needs it |
+| `claude-cloud` | Claude Code cloud sessions | `-local` applications only |
+| `claude-norole` | both | no role anywhere, for negative tests |
+
 `claude` is an ordinary Authentik user that coding agents log in as for end-to-end tests: a real
 browser driven by Playwright, or curl against an API with a token from the flow executor. The login
 recipe lives in the `verifying-auth-in-browser` skill in homelab-apps. Nothing on the login surface is
@@ -1044,13 +1052,33 @@ login then passed the password and failed at MFA. Each failure costs reputation,
 One real login as `claude` through the skill's Playwright recipe. That is the only check that covers
 the password, the TOTP secret and the helper that delivers them.
 
+### The cloud user `claude-cloud`
+
+A cloud session runs on a machine of Anthropic's, off the home network. The agent starts the app there on
+`localhost` and logs in through the app's `-local` client. Password, mandatory MFA and the reputation
+throttle apply as for `claude`, and so does the same helper, which picks this user by itself there.
+
+**Why not `claude`:** every command in a cloud session can read the credentials that session holds, also
+while the agent works on text from a stranger. `claude` holds production groups. A leak of `claude-cloud`
+opens nothing deployed. The two also share no lockout and no TOTP window.
+
+**Group rule: role groups of `-local` applications only** (`qr-manager-local-reader`), at the lowest role
+the test needs. Never a `-sandbox-` or `-production-` group, and none of those `claude` may not hold.
+
+**Setting it up** is the checklist above with this username and two differences. The credentials are
+entered for cloud sessions, not in the local store. The code that finishes the enrolment comes from
+`claude-e2e totp` in a cloud session started **after** that. Keep the page with the QR code open
+meanwhile: a reload can show another secret.
+
+**Verifying:** one login from a cloud session to an app started there, through the skill's Playwright
+recipe.
+
 ### The no-roles user `claude-norole`
 
-`claude-norole` is a second permanent user for **negative tests**: proof that someone who can log in
-but holds no application role is refused. `claude` cannot do this job, because its groups are assigned
-per use case and drift. Everything else matches `claude`: password, mandatory MFA, the reputation
-throttle, the same local store and helper. The helper selects it with a leading flag:
-`claude-e2e --user noroles run -- <cmd>`.
+`claude-norole` is for **negative tests**: proof that someone who can log in but holds no application
+role is refused. `claude` cannot do this job, because its groups are assigned per use case and drift.
+Everything else matches `claude`: password, mandatory MFA, the reputation throttle and the helper, which
+selects it with a leading flag, also in a cloud session: `claude-e2e --user noroles run -- <cmd>`.
 
 **Where the refusal happens** depends on the client the login goes through:
 
@@ -1083,7 +1111,8 @@ Once.
 - [ ] Log in as `claude-norole` in a private window. MFA enrolment starts: pick the authenticator app.
 - [ ] Read the `otpauth://` link out of the QR code (`zbarimg -q --raw <screenshot>`, from
       `brew install zbar`) and keep its `secret=` value.
-- [ ] Seed the local store: the helper's header comment.
+- [ ] Seed the local store: the helper's header comment. Enter the same values for cloud sessions, here
+      and at every rotation.
 - [ ] Finish enrolment with the code from `claude-e2e --user noroles totp`, NOT from a phone app. Want
       `claude-norole` in your app too? Scan the same QR afterwards.
 - [ ] Verify below.
