@@ -130,10 +130,10 @@ applications:
     # API — without it there is no audience to mint for, and the API can trust
     # nothing.
     #
-    # `/command` is `admin` and stays `admin`. The two rungs below it exist ahead of
-    # the routes that will use them: reading the device registry is not actuating a
-    # device, and the ladder is what lets that split land as a class-level floor
-    # rather than a role repeated on every route.
+    # Every write route is `admin`: `/command`, and each POST and DELETE on devices,
+    # their notification subscriptions and the model property overrides. Reads need
+    # no role, only a valid token. The two rungs below `admin` exist ahead of the
+    # routes that will use them.
     roles:
       - name: admin
         inherits: editor

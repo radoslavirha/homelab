@@ -144,8 +144,9 @@ and agree with it. Issuing the roles correctly keeps the claim the whole truth a
 consumer a plain set-membership test.
 
 **What it buys an API.** One role as a class-level floor, narrowed per route, instead of every role
-repeated on every route. The block below is the *mechanism*; today only `miot-bridge-api`'s
-`CommandController` uses it, and the class-level floor is carried by no controller:
+repeated on every route. The block below is the *mechanism*; today only `miot-bridge-api` uses
+`@RequireRoles`, with `admin` on every write route. Its reads need no role, and no controller carries
+a class-level floor for reading:
 
 ```ts
 @Controller('/qr-codes')
