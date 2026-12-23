@@ -1,5 +1,5 @@
 lockfile_version: '1'
-generated_at: '2026-12-23T20:02:52.169948+00:00'
+generated_at: '2026-12-23T20:39:55.938145+00:00'
 apm_version: 0.28.0
 dependencies: []
 deployments:
@@ -146,7 +146,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:35c0302ad98416b6fa6681ce066be436933bccd1c5ec60d1df73bf1f45701568
+  content_hash: sha256:57c8c9dcbedfb7f04c883bba2155d0f0c86cf9c9f55d118af6d094004446f82d
 - kind: project-relative
   target: claude
   value: .claude/skills/network-egress
@@ -297,7 +297,7 @@ local_deployed_file_hashes:
   .claude/rules/gitops.md: sha256:feaa03031aca97ba8765dc661d6f9b0f0d7e622fda787351d9034ec4ecfc0c58
   .claude/rules/iac.md: sha256:b4cd28c4724cf6f396939563c2d9e4f1b62bec623fee16b2a4c21b44f1c089f9
   .claude/rules/observability.md: sha256:3141267d11c33000f0310a199ecdd67dc1d825fff103f63e8dd3a0b280411d63
-  .claude/skills/authentik-blueprints/SKILL.md: sha256:35c0302ad98416b6fa6681ce066be436933bccd1c5ec60d1df73bf1f45701568
+  .claude/skills/authentik-blueprints/SKILL.md: sha256:57c8c9dcbedfb7f04c883bba2155d0f0c86cf9c9f55d118af6d094004446f82d
   .claude/skills/network-egress/SKILL.md: sha256:56754ffc55c302b6457d3ef7a24902b734b2623b2c6500613d82b7e0c88a386c
   .claude/skills/probe-traffic/SKILL.md: sha256:935b94e42f62056268b3a873887e1e7aa52d177c752512b6a4164bd8c8b6edd7
   .claude/skills/probe-traffic/references/gotchas.md: sha256:c7778b9fb27579846d42e08d378f82a0e375211d94f0dfbaaa44cb85bdfb0d1a

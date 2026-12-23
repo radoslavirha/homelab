@@ -32,6 +32,9 @@ One Application + one Provider per deployable **per environment**, one Group per
 role group. The same binding gates `client_credentials`, so machine identities use one mechanism with
 humans.
 
+Authentik's own roles (`authentik_rbac.Role`) are not used at all. They govern who may administer Authentik itself
+and never reach an application's token.
+
 ## Naming
 
 ```
@@ -63,14 +66,14 @@ gitops/helm-values/server3/authentik-blueprints.yaml   ← the file you edit
               └── Authentik applies it itself
 ```
 
-Adding an application or a role is a few lines of values; the chart produces the repetitive YAML.
-
-**Blueprints do not prune.** Removing an entry from values stops managing the object — it does not
-delete it. A removed or renamed group keeps its members, its bindings and the access they grant until
-someone deletes it in the Authentik UI.
-
 **Memberships are not in git.** The blueprint creates groups; who is in them is UI work, by design —
 user data does not belong in the repo.
+
+**A synced ConfigMap is not an applied blueprint.** The worker applies it on its own schedule, an hourly cron, and
+only when the file's hash changed. **Never import by hand (`ak apply_blueprint`) while the scheduled import runs:** the two
+contend on row locks, and the loser sets `BlueprintInstance.status` to `error` although the content is fine. Enqueue a
+discovery instead. That command and how to tell that a change has landed: skill `authentik-blueprints`,
+"Confirm it applied".
 
 ## Token shape
 
@@ -90,7 +93,7 @@ until the token renews.
 
 ## Roles form a ladder
 
-Every application declares the same three rungs:
+Applications declare the same three rungs, unless the app itself knows fewer:
 
 ```yaml
 roles:
@@ -139,37 +142,47 @@ export class QrCodeController {
 Ladders are **per application**: `qr-manager.admin` implies nothing about `miot-bridge`, because the
 groups are per `client_id` and the mapping filters to the issuing one.
 
-`editor` has no routes on any application yet — knowledge-base-api's write routes will be the
-first — and `interactive-map-feeder` has no write surface at all. The unused rungs cost a group per environment and mean the first write route on any application
-is a values change rather than a re-issue of everyone's groups.
+Of our own applications, only the knowledge bases put anything behind `editor`: their write routes. Elsewhere the rung is
+unused. It costs a group per environment and means the first write route on any application is a values change rather than a
+re-issue of everyone's groups.
 
 **Removing access got subtler.** Dropping someone from `-admin` leaves them whatever the parents
 grant. "Remove their access" means removing the *lowest* membership they hold, not the highest.
 
+**A claim that looks stale after a change of parentage** points at `authentik_core_groupancestry`, not at the mapping:
+group parentage is a materialized view, which a Postgres trigger refreshes on every such change.
+
 ## Applications
 
-| Application | UI | Roles | Environments |
-|-------------|-----|-------|--------------|
-| `qr-manager` | `qr-manager-ui` at `apps.<cluster>…/qr-manager` | admin → editor → reader | server1 × sandbox · production, + local |
-| `miot-bridge` | none — REST surface operated by hand | admin → editor → reader | server1 × sandbox · production, + local |
-| `interactive-map-feeder` | none — reads of public CHMU data | admin → editor → reader | server1 × sandbox · production, + local |
-| `knowledge-base-api` | none — REST at `api.server1.homelab.irha.cz/kb/knowledge-base`, LAN only; the host in the matrix is nominal | admin → editor → reader. The **audience** callers' tokens carry, one for every knowledge base: the API is one resource, and one request may span several knowledge bases. It authorizes on no `knowledge-base-api.*` role — each knowledge base has its own application below, whose roles reach the token through `accesses`. The MCP endpoints differ on purpose: each is a resource of its own, so its tokens carry the knowledge base's application as `aud` | server1 production, + local |
-| `knowledge-base-development` · `knowledge-base-loxone` | none — one application per knowledge base, for both ways in: the knowledge-base MCP server's endpoint (`mcp.irha.cz/kb/<id>`, an OAuth resource server; people log in through `knowledge-base-mcp-clients`, so the host in the matrix is nominal) and knowledge-base-api's REST routes (reached through `postman`, `knowledge-base-ui` and `knowledge-base-mcp`, which list it in `accesses`). Replaced `knowledge-base-mcp-development` / `knowledge-base-mcp-loxone` | admin → editor → reader, members added in the UI: reader searches and reads, editor writes (create a note, write or delete a document), admin reindexes (REST only). knowledge-base-api maps KB `<id>`'s `READER` / `EDITOR` / `ADMIN`, and the MCP endpoint its `READER` / `EDITOR`, to `knowledge-base-<id>.<level>` | server1 production, + local |
-| `homelab-dashboard` | `dashboard.server3.homelab.irha.cz` | admin → editor → reader | server3 production, + local |
-| `argocd` | `argocd.server3.homelab.irha.cz` | admin → editor → reader | server3 production |
-| `grafana` | `grafana.irha.cz` | admin → editor → reader | server3 production |
-| `headlamp` | `headlamp.<cluster>.homelab.irha.cz` — the token goes to **kube-apiserver**, see [Headlamp](#headlamp) | admin → editor → reader, bound to `cluster-admin` / `edit` / `view` | server1 · server2 · server3, production |
-| `openbao` | `vault.server3.homelab.irha.cz` — **confidential**, see [OpenBao](#openbao) | admin → editor → reader | server3 production |
-| `mealie` | `mealie.irha.cz` — **confidential**, see [Mealie](#mealie) | `admin` → `user` — **two rungs**, because Mealie has only `OIDC_ADMIN_GROUP` and `OIDC_USER_GROUP` | server1 production |
-| `open-webui` | `assistant.irha.cz` — **confidential**, see [Open WebUI](#open-webui) | `admin` → `user` — **two rungs**: `OAUTH_ALLOWED_ROLES` gates who may log in and `OAUTH_ADMIN_ROLES` grants admin, so a middle rung would be a claim nothing reads | server1 production |
-| `postman` | none — a client, not an API | `user` (the access gate only) | one client, every environment |
-| `knowledge-base-mcp-clients` | none — `kind: client` shared by every MCP client app (Claude Code; Claude on the web, desktop and phone) and by the agents in CI (`claude-ci`); one registration, so the MCP server trusts one issuer; `accesses` lists `knowledge-base-development` and `knowledge-base-loxone` | `user` (the access gate only) | one client: server1 production + local |
-| `knowledge-base-ui` | `knowledge-base-ui` at `apps.server1…/knowledge-base` — `kind: client` for the knowledge-base web UI (homelab-apps `ui/knowledge-base-ui`), public + PKCE, no refresh token; calls knowledge-base-api's REST routes. Its own client rather than `postman` (a browser-held token would reach every API) or `knowledge-base-mcp-clients` (refresh tokens); `accesses` lists `knowledge-base-api` and every `knowledge-base-<id>`, so a new knowledge base is one more entry here too. Redirect URIs: the deployed UI and the local dev server; no post-logout URI, so logout ends on Authentik's page | `user` (the access gate only) | one client: server1 production |
-| `interactive-map` | none — an ESP32, `kind: device` | none of its own; holds `interactive-map-feeder.reader` | one client: server1 production + local |
-| `knowledge-base-mcp` | none — the knowledge-base MCP server calling knowledge-base-api as itself, for every knowledge base it serves, `kind: device` (an MCP server may not pass its caller's token through) | none of its own; holds `editor` on `knowledge-base-api` (for the `aud`) and on every `knowledge-base-<id>` it serves (what the API authorizes on) | one client: server1 production + local |
-| `longhorn` | `longhorn.<cluster>.homelab.irha.cz` — **`kind: proxy`**, see [Proxies](#proxies--uis-with-no-login-of-their-own) | `admin` (the access gate only) | server1 · server2 · server3, production |
-| `hubble` | `hubble.<cluster>.homelab.irha.cz` — **`kind: proxy`**, the Cilium flow UI in `kube-system` | `admin` (the access gate only) | server1 · server2 · server3, production |
-| `traefik` | `traefik.<cluster>.homelab.irha.cz` — **`kind: proxy`**, and the one guarded by an **IngressRoute** rather than an HTTPRoute | `admin` (the access gate only) | server1 · server2 · server3, production |
+The matrix lists them, with hosts, environments, callbacks and roles:
+[`gitops/helm-values/server3/authentik-blueprints.yaml`](../gitops/helm-values/server3/authentik-blueprints.yaml). What
+it does not show at a glance:
+
+**Two rungs instead of three.** `mealie` and `open-webui` know only "may log in" and "is admin", so a middle rung would be
+a claim nothing reads.
+
+**One gate role instead of a ladder.** On a `client`, `user` says who may hold its token. On a `proxy`, `admin` is access
+to the UI. Neither says anything about roles at an API.
+
+**One application per knowledge base, for both ways in.** `knowledge-base-<id>` carries the roles, whether a person comes
+through the MCP endpoint or through the REST API. What differs is the audience:
+
+- At the **MCP endpoint** each knowledge base is a resource of its own, so the token carries `knowledge-base-<id>…` as
+  `aud`.
+- The **REST API** is one resource, and one request may span several knowledge bases. Its callers' tokens carry
+  `knowledge-base-api…` as `aud`. The API authorizes on no `knowledge-base-api.*` role; the roles come from the
+  `knowledge-base-<id>` applications, which a caller therefore lists in `accesses` too.
+
+**Four callers of the knowledge bases, four clients:**
+
+| Client | Why it is separate |
+|---|---|
+| `postman` | reaches every API in every environment, so its token must not sit in a browser page |
+| `knowledge-base-ui` | a token held by a page: it reaches the knowledge bases only, and there is no refresh token |
+| `knowledge-base-mcp-clients` | has refresh tokens, which must never live in a page's JavaScript. **One** registration for all MCP client apps, because each registration is an issuer of its own that the MCP server would have to trust. The cost: a client app cannot be revoked alone, a person can |
+| `knowledge-base-mcp` | the MCP server calling the API as itself, `kind: device`: an MCP server may not pass its caller's token through |
+
+A new knowledge base is therefore one more application and one more entry in the `accesses` of all four.
 
 ## `kind` — what sort of client an entry is
 
@@ -199,21 +212,8 @@ A device is a machine identity: no browser, no redirect, no password prompt. It 
 and a `client_secret` to the token endpoint and gets a signed JWT, verified against the same JWKS as
 every human token.
 
-```yaml
-  - name: interactive-map
-    title: Interactive Map (LaskaKit ESP32)
-    kind: device
-    accesses:
-      - { app: interactive-map-feeder, role: reader }
-    environments:
-      - { cluster: server1, stage: production }
-      - { stage: local }
-```
-
-**Several environments means one client, not one per environment.** `interactive-map` renders a single
-confidential client whose `aud` names `interactive-map-feeder-server1-production` and
-`interactive-map-feeder-local`, with one secret to flash and one service account — placed in the
-`reader` group of both environments.
+**Several environments means one client, not one per environment:** one secret to flash, one service account, placed in
+the named role group of every environment listed, and an `aud` that names the target in each of them.
 
 **The service account is declared, not left to Authentik.** The `client_credentials` grant does
 `update_or_create()` on a username it derives — `ak-<provider name>-client_credentials` — and creates
@@ -223,10 +223,8 @@ time, in the target's role group; `update_or_create` then finds it by username a
 name/path/type, so the membership survives. Get the username wrong by one character and Authentik
 silently creates a second, group-less user beside it.
 
-Verified on 2026-09-09 with a real `client_credentials` request: `sub` came back as
-`ak-interactive-map-client_credentials` — the declared username — with
-`roles: ["interactive-map-feeder.reader"]` and a three-entry `aud`. A non-empty roles claim is the
-proof that the declared account was used rather than a fresh group-less one.
+A non-empty `roles` claim in a real token is the proof that the declared account was used rather than a fresh group-less
+one (checked with a real `client_credentials` request, 2026-09-09).
 
 **Two fields are required even though they look inapplicable, and omitting either fails the WHOLE
 blueprint** — no entry applies, `BlueprintInstance.status` reads `error`, and the task log still says
@@ -275,30 +273,16 @@ The mechanism is Authentik's **proxy provider** in `forward_single` mode plus an
 asks the outpost about every request through a forwardAuth Middleware: a 2xx passes to the UI, and
 anything else — the 302 to the login, a 403 for a non-member — goes back to the browser.
 
-```yaml
-  - name: longhorn
-    title: Longhorn
-    kind: proxy
-    hostPrefix: longhorn
-    roles:
-      - admin
-    environments:
-      - { cluster: server2, stage: production }
-```
-
 **One gate role, not a ladder.** These UIs have no RBAC of their own, so rungs would grant nothing they
 could tell apart. Membership of `<slug>-admin` *is* access to the UI — and like every other membership,
 it is UI work rather than git.
 
-**Authentik owns the OAuth2 half.** `ProxyProviderSerializer.create()` and `update()` both call
-`set_oauth_defaults()`, which rewrites `client_type`, `grant_types`, `signing_key`, `redirect_uris` and
-the property mappings on every apply. The chart therefore sets only `mode`, `external_host`, the two
-flows and `access_token_validity`; anything else would be overwritten by that same save, and the two
-writers would fight forever. Measured on the first apply: `client_type: confidential`, grants
-`authorization_code, client_credentials, password`, and the shipped
-openid/profile/email/entitlements/proxy mappings. That grant list is upstream's, not a choice of ours.
-The local `homelab profile` / `homelab roles` pair is **not** bound: nothing reads a token from a proxy
-provider, because the outpost holds the session and the UI behind it never sees one.
+**Authentik owns the OAuth2 half.** Every save of a proxy provider calls `set_oauth_defaults()`, which rewrites
+`client_type`, `grant_types`, `signing_key`, `redirect_uris` and the property mappings. The chart therefore sets only
+`mode`, `external_host`, the two flows and `access_token_validity`; anything else would be overwritten by that same save,
+and the two writers would fight forever. The grants it ends up with are upstream's, not a choice of ours. The local
+`homelab profile` / `homelab roles` pair is **not** bound: nothing reads a token from a proxy provider, because the
+outpost holds the session and the UI behind it never sees one.
 
 **One outpost per cluster, deployed by hand.** Every cluster with a proxy entry gets
 `homelab-proxy-<cluster>`, and the chart writes its `providers` list whole — so a provider assigned to
@@ -307,67 +291,36 @@ embedded outpost on server3 is deliberately unused: a guarded request on another
 server3 through its Traefik, which trusts no forwarded headers, and the outpost picks its provider by
 `X-Forwarded-Host`.
 
-Per cluster that costs three objects, in that cluster's own `gitops/k8s-manifests/<cluster>/traefik/`:
+Which objects that takes per cluster and per UI, and why each is needed: skill `authentik-blueprints`, "Proxies".
 
-| Object | Why |
-|--------|-----|
-| `Deployment.authentik-outpost.yaml` | `ghcr.io/goauthentik/proxy`, tag pinned to Authentik's own `targetRevision` — **bump them together** |
-| `ExternalSecret.authentik-outpost.yaml` | the API token Authentik mints with the outpost, copied by hand into `secret/<cluster>/authentik-outpost` |
-| `ReferenceGrant.authentik-outpost.yaml` | lets guarded HTTPRoutes in other namespaces reach the outpost Service for the callback |
+**Why the Traefik dashboard is guarded too.** For the same reason `api.insecure` is false: `/api/http/routers` returns
+every router, service and middleware in the cluster. Before the guard it answered without a login on every cluster, and
+server3's routers are Authentik's and OpenBao's own.
 
-And two per guarded UI, in that UI's own namespace:
+**A session that expires under an open tab looks like an outage, not like a logout.** So does a tab that was open before
+the guard. A single-page UI retries in the background with `fetch`, and a `fetch` cannot follow the cross-origin redirect
+to `auth.irha.cz`: the browser shows a network error ("Failed to fetch", "data streams are reconnecting") and **no login
+prompt ever appears**, because the page never navigates. A top-level navigation is what starts the login, so a reload is
+the first thing to try.
 
-| Object | Why |
-|--------|-----|
-| `Middleware.authentik.yaml` | the forwardAuth call. It must live in the route's namespace — an HTTPRoute `ExtensionRef` is a local reference |
-| a second HTTPRoute rule | `/outpost.goauthentik.io/` straight to the outpost, unauthenticated. Without it the login callback is itself forward-authed and handed to the UI, so the login never completes |
-
-**The Traefik dashboard is the exception to that table.** Its route is not hand-written: the chart
-renders an IngressRoute, so the Middleware is attached through `ingressRoute.dashboard.middlewares`
-in `gitops/helm-values/<cluster>/traefik.yaml`, and the callback needs a whole HTTPRoute of its own
-(`k8s-manifests/<cluster>/traefik/HTTPRoute.authentik-outpost.yaml`) because the chart's `matchRule`
-covers only `/dashboard` and `/api`. Both objects sit in the `traefik` namespace beside the outpost,
-so no ReferenceGrant is involved. Guarding it matters for the same reason `api.insecure` is false:
-`/api/http/routers` returns every router, service and middleware in the cluster — verified
-unauthenticated on every cluster before the change: 200 with 20 KB of routing table on server1,
-12 KB on server3, and server3's routers are Authentik's and OpenBao's own.
-
-Guarded today: Longhorn, Hubble and the Traefik dashboard, all three on all three clusters.
-
-**A tab that was open before the guard — or when the session expired — cannot log itself in.** A
-single-page UI retries in the background with `fetch`, and a `fetch` cannot follow the cross-origin
-redirect to `auth.irha.cz`: the browser shows a network error ("Failed to fetch", "data streams are
-reconnecting") and **no login prompt ever appears**, because the page never navigates. Measured on
-hubble.server2, 2026-09-16: the outpost logged a stream of `/auth/traefik` 302s from the browser and
-not one callback attempt. A top-level navigation is what starts the login, so a reload is the first
-thing to try.
-
-**A reload is often not enough, and that is worth knowing before an hour goes into debugging the
-server.** The retry loop does not stop while the tab is open, and each background `fetch` starts its
-own auth flow at Authentik — so a login that *does* succeed has its session cookie overwritten by the
-next racing flow seconds later. Measured on hubble.server2: a real password login at 19:50:38, one
-`POST /api/service-map-stream -> 200` at 19:50:45, then 302s again, with `authorize_application`
-events for the same user every ~8s. The provider, application, binding and group all matched
-Longhorn's working configuration exactly; a private window logged in first try.
+**A reload is often not enough, and that is worth knowing before an hour goes into debugging the server.** The retry loop
+does not stop while the tab is open, and each background `fetch` starts its own auth flow at Authentik — so a login that
+*does* succeed has its session cookie overwritten by the next racing flow seconds later (measured on hubble.server2,
+2026-09-16; a private window logged in first try).
 
 So when a guarded UI will not log in: **close every tab for that host** — the loop has to stop before
 anything else helps — then clear the site's cookies, or use a private window. Only after that is it
 worth suspecting the server.
 
-It follows that a **session expiring under an open tab looks like an outage** rather than a logout.
-That is the real cost of the eight-hour session below, and the reason it is not shorter.
-
 The same cookie race shows up in a gentler form on ordinary logins: parallel tabs or an impatient
 reload can overwrite one another's state cookie, and the callback then fails with `oauth state does
-not match the session` — seen three times on longhorn.server2 before a clean login succeeded. Reload
-once and let it finish.
+not match the session`. Reload once and let it finish.
 
-**Sessions last `proxyAccessTokenValidity` — eight hours.** Verified 2026-09-16 on longhorn.server2:
-the outpost's cookie came back `Max-Age=28801`. Long on purpose, because the UIs behind a proxy are XHR-
+**Sessions last `proxyAccessTokenValidity` — eight hours.** Long on purpose, because the UIs behind a proxy are XHR-
 and websocket-heavy and an expiry mid-page breaks them until a reload. It is also the revocation
 latency: removing someone from the gate group bites within eight hours, not at once.
 
-**Verifying a guarded host** — measured on the server2 canary, 2026-09-16:
+**Verifying a guarded host:**
 
 ```bash
 # 302 to https://auth.irha.cz/application/o/authorize/?client_id=…
@@ -382,22 +335,11 @@ the ReferenceGrant it reads `RefNotPermitted` and the callback fails instead.
 
 ## Client-only applications — one token, several APIs
 
-Every application above serves an API and is addressed by its own client. `postman` is the other kind:
-it serves nothing and *calls* the others. An application that declares `accesses` becomes **client-only**.
+Most applications serve an API and are addressed by their own client. `postman` is the other kind: it serves nothing and
+*calls* the others. An application that declares `accesses` becomes **client-only**: with bare names a `client`, with a role
+per name a `device`.
 
-```yaml
-  - name: postman
-    title: Postman
-    accesses: [qr-manager, miot-bridge, interactive-map-feeder, homelab-dashboard, knowledge-base-api, knowledge-base-development, knowledge-base-loxone]
-    redirectUris:
-      - https://oauth.pstmn.io/v1/callback
-      - https://oauth.usebruno.com/callback
-    roles:
-      - user
-    environments: [...]
-```
-
-What the chart does with it:
+What the chart does with a `client`:
 
 - **`aud` names every API it may call**, not just itself, so one token verifies at all of them. The
   audience list is baked into a per-client copy of the `profile` mapping at render time.
@@ -440,42 +382,21 @@ entries, which still use the prefix rule.
 
 **The API side needs one row.** `issuer_mode` is `per_provider`, so `iss` stays `postman` however wide
 `aud` is: every API needs a trusted-issuer row for `https://auth.irha.cz/application/o/postman/` — the
-same value in every deployment, one row, not one per environment. **Deployed since 2026-09-09**, and
-the row is **this** repo's config, not `homelab-apps`: `gitops/helm-values/server1/apps/<api>/{production,sandbox}.yaml`,
-under `auth.IDP.trustedIssuers`. Every API loads it at boot and refuses anonymous callers with `401`.
-
-**In Postman** it is one collection-level OAuth 2.0 config, and nothing about it varies by environment:
-
-| Field | Value |
-|-------|-------|
-| Grant type | Authorization Code (With PKCE), `S256` |
-| Auth URL | `https://auth.irha.cz/application/o/authorize/` |
-| Access Token URL | `https://auth.irha.cz/application/o/token/` |
-| Client ID | `postman` |
-| Client Secret | *empty* — public client |
-| Callback URL | `https://oauth.pstmn.io/v1/callback` |
-| Scope | `openid profile email roles` — `roles` is **not** implied by `profile` |
-
-**In Bruno** the same client works with the same values; only the callback differs:
-`https://oauth.usebruno.com/callback`. Both callbacks are registered on `postman`, so the slug, the
-`iss` and the `postman-user` gate group are shared by both tools.
+same value in every deployment, one row, not one per environment. The row is **this** repo's config, not `homelab-apps`:
+`auth.IDP.trustedIssuers` in `gitops/helm-values/server1/apps/<api>/values-<env>.yaml`. Every API loads it at boot and
+refuses anonymous callers with `401`.
 
 ### Setting it up in Postman, step by step
 
 One config on the **collection**, and one Postman environment per homelab environment. Do this once.
 
-1. **Create a Postman environment per homelab environment** you will call — `server1-sandbox`,
-   `server1-production`, `server3-production`, `local`. Each needs one variable, the API host:
-
-   | Variable | Example (`server1-sandbox`) |
-   |---|---|
-   | `baseUrl` | `https://apps.sandbox.server1.homelab.irha.cz` |
-
-   The client id does **not** vary: there is one `postman` client for every environment.
-
-2. **Ask an Authentik admin to add you to `postman-user`.** One group, once. Without it Authentik
+1. **Ask an Authentik admin to add you to `postman-user`.** One group, once. Without it Authentik
    completes the login and then shows *Permission denied* — no token is issued. This is the one step
    that is not in git, deliberately.
+
+2. **Create a Postman environment per homelab environment** you will call, each with one variable `baseUrl`, the API host:
+   `https://apps.sandbox.server1.homelab.irha.cz` for server1's sandbox. The client id does **not** vary: there is one
+   `postman` client for every environment.
 
 3. **On the collection** (not on individual requests), open *Authorization* and choose **OAuth 2.0**,
    then set:
@@ -500,18 +421,20 @@ One config on the **collection**, and one Postman environment per homelab enviro
    without it the token carries no roles and every API answers `403`.
 
 4. **Set each request's URL from the environment** — `{{baseUrl}}/iot/qr-manager/...` — and leave its
-   own Authorization on *Inherit auth from parent*. That is what makes switching environment switch
-   both the API and the credential together.
+   own Authorization on *Inherit auth from parent*.
 
 5. **Get a token once**: *Get New Access Token* → a browser window → log in to Authentik → *Use
    Token*. That single token is valid at every API in every environment, so switching Postman
    environment needs no new token — only the `baseUrl` changes.
 
 6. **Check what you got** before blaming an API. Paste the token into any JWT decoder and confirm:
-   - `aud` contains the API you are calling — it should list all 18 client ids
+   - `aud` contains the API you are calling
    - `iss` is `https://auth.irha.cz/application/o/postman/`
    - `roles` names the target applications (`qr-manager.admin`), not `postman.user` alone
    - `exp` — 30 minutes out
+
+**In Bruno** the same client works with the same values; only the callback differs:
+`https://oauth.usebruno.com/callback`.
 
 **When it expires, log in again.** These clients have no refresh token on purpose, so Postman cannot
 renew silently; *Get New Access Token* is the whole recovery. If a request starts returning `401`
@@ -524,19 +447,19 @@ the *target* application, not in `postman`.
 
 The gate group `postman-user` is the only membership Postman itself needs. It grants no API
 access: what the token can *do* still comes from the target applications' own role groups. It is the
-switch that revokes Postman in one environment without touching anyone's application roles, and the
-only revocation faster than token expiry.
+switch that revokes someone's Postman without touching their application roles. A token already issued stays valid until it
+expires.
 
 ## OpenBao
 
 The OpenBao UI logs in through Authentik via OpenBao's own `oidc` auth method. The Authentik side is the
 `openbao` entry in the matrix; the OpenBao side is Terraform: the `vault-config` stage
 ([`iac/clusters/server3/vault-config/`](../iac/clusters/server3/vault-config/main.tf), module
-[`iac/modules/vault-config/`](../iac/modules/vault-config/oidc.tf)).
+[`iac/modules/vault-config/`](../iac/modules/vault-config/oidc.tf)). Setting it up is the last step of a server3 build
+([quickstart.md](quickstart.md)); the client secret and its rotation are in [secrets.md](secrets.md#server3openbao).
 
 **Why confidential.** OpenBao's jwt/oidc method refuses an `oidc_client_id` without an
-`oidc_client_secret` and has no PKCE-only mode, so this is the one `api` entry with `confidential: true`.
-Authentik generates the secret. It is copied once into KV at `secret/server3/openbao`, and Terraform
+`oidc_client_secret` and has no PKCE-only mode. Authentik generates the secret. It is copied once into KV, and Terraform
 reads it ephemerally and passes it as a write-only argument, so it is **never in Terraform state**. No
 ExternalSecret: OpenBao is its only consumer.
 
@@ -557,56 +480,15 @@ so OpenBao attaches all three policies. The policy documents live in
 loopback URI on a production client is what `local` environments exist to avoid. For the CLI, log in on
 the UI, *Copy token* from the user menu, then `bao login <token>`.
 
-### Setting it up
-
-Once, after the blueprint has landed. On a fresh server3 this is the last step of the build
-([quickstart.md](quickstart.md)).
-
-```bash
-# Admin session — userpass or root, NOT oidc (this is what creates it)
-export VAULT_ADDR=https://vault.server3.homelab.irha.cz
-bao login -method=userpass username=<admin>
-export VAULT_TOKEN=$(cat ~/.vault-token)
-
-# Provider exists? 404 until the blueprint has landed:
-curl -s -o /dev/null -w '%{http_code}\n' \
-  https://auth.irha.cz/application/o/openbao-server3-production/.well-known/openid-configuration
-
-# Client secret: Authentik UI → Applications → Providers → openbao-server3-production → Edit
-read -rs S && bao kv put secret/server3/openbao oidc-client-secret="$S"; unset S
-
-cd iac/clusters/server3/vault-config
-terraform init && terraform plan && terraform apply
-terraform plan     # must come back clean
-```
-
-The apply creates:
-
-- the `oidc` auth mount, listed on the login page
-- the `authentik` role: `groups_claim=roles`, scopes `profile email roles`, audience bound to the
-  client_id, UI callback only, 1h/8h tokens. `roles` is not implied by `profile`; without it every
-  login succeeds with only the `default` policy
-- the three `oidc-*` policies
-- one external group plus one group alias per claim
-
-Then add yourself to `openbao-server3-production-admin` in Authentik.
-
 **Verify:** open `https://vault.server3.homelab.irha.cz/ui/`, method *OIDC*, role empty, *Sign in with
 OIDC Provider*. Then *Copy token* and run `bao token lookup` with it: `identity_policies` must list
 `oidc-admin`, `oidc-editor`, `oidc-reader`. Only `default` means the `roles` claim did not arrive — check
-`oidc_scopes` first, then group membership.
+`oidc_scopes` first (`roles` is not implied by `profile`), then group membership.
 
-**Rotating the secret:**
+**After rotating the secret, bump `oidc_client_secret_version`** in `iac/clusters/server3/vault-config/main.tf`. The bump
+is not optional: a write-only value is never read back, so without it the plan is empty and OpenBao keeps the old secret.
 
-1. Authentik *Regenerate*.
-2. `bao kv put secret/server3/openbao oidc-client-secret=…`.
-3. Bump `oidc_client_secret_version` in `iac/clusters/server3/vault-config/main.tf`.
-4. `terraform apply`.
-
-The bump is not optional: a write-only value is never read back, so without it the plan is empty and
-OpenBao keeps the old secret. Between *Regenerate* and the apply, every OIDC login fails.
-
-**A mount created by hand first** (the pre-Terraform runbook) makes the apply fail with "path is already in
+**An `oidc` mount created by hand first** makes the apply fail with "path is already in
 use". Import it (`terraform import module.vault_config.vault_jwt_auth_backend.oidc oidc`, and likewise the
 role, policies, groups and aliases) or disable it first. Never disable ESO's `kubernetes-*` mounts that
 way: that breaks every ExternalSecret.
@@ -615,13 +497,13 @@ way: that breaks every ExternalSecret.
 
 The recipe manager on server1 logs in through Authentik with its own built-in OIDC support. The
 Authentik side is the `mealie` entry in the matrix; the Mealie side is env on its Deployment
-([`gitops/k8s-manifests/server1/mealie/Deployment.yaml`](../gitops/k8s-manifests/server1/mealie/Deployment.yaml)).
+([`gitops/k8s-manifests/server1/mealie/Deployment.yaml`](../gitops/k8s-manifests/server1/mealie/Deployment.yaml)). The
+client secret is copied once by hand, with `patch` and never `put`: [secrets.md](secrets.md#clustermealie).
 
-**Why confidential.** Mealie's `OIDC_FEATURE` property (`mealie/core/settings/settings.py`, read at the
-`v3.87.0` tag) requires `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_CONFIGURATION_URL` and
-`OIDC_USER_CLAIM` to all be non-`None`, and otherwise disables OIDC with "Missing required values for
-[…]". There is no PKCE-only mode, so this is the second `api` entry with `confidential: true`. Unlike
-OpenBao, the secret has a Kubernetes consumer, so it goes KV → ExternalSecret → env.
+**Why confidential.** Mealie's `OIDC_FEATURE` property (`mealie/core/settings/settings.py`) requires `OIDC_CLIENT_ID`,
+`OIDC_CLIENT_SECRET`, `OIDC_CONFIGURATION_URL` and `OIDC_USER_CLAIM` to all be non-`None`, and otherwise disables OIDC with
+"Missing required values for […]". There is no PKCE-only mode. Unlike OpenBao, the secret has a Kubernetes consumer, so it
+goes KV → ExternalSecret → env.
 
 **Two rungs, not three.** Mealie has exactly two levels: `OIDC_USER_GROUP` gates who may log in and
 `OIDC_ADMIN_GROUP` grants admin. A middle rung would be a claim nothing reads. `admin` inherits `user`,
@@ -636,31 +518,28 @@ so an admin's token carries both and passes the gate.
 which does **not** include this chart's `roles` scope — and without that scope the claim never arrives,
 so `OIDC_USER_GROUP` refuses every login. The Deployment requests `openid profile email roles`.
 
-**`email_verified` is turned OFF, and that is a decision.** Mealie v3.21.0+ refuses a login unless the
-claim is true, because it matches an OIDC login to an account by the `email` claim. **Authentik does not
-verify emails**: its shipped `email` scope mapping returns a hardcoded `"email_verified": False` (read
-from the running 2026.8.1 instance, 2026-09-18). Every login failed with
-`[OIDC] email_verified claim is missing or false` — which the UI shows as **"Invalid Credentials"**, a
-message that sends you hunting for a wrong client secret. So `OIDC_REQUIRES_EMAIL_VERIFICATION=false`.
+**`email_verified` is turned OFF, and that is a decision.** Mealie refuses a login unless the claim is true, because an
+identity provider where people assert their own address would let them match, and log into, someone else's account.
+**Authentik does not verify emails**: its shipped `email` scope mapping returns a hardcoded `"email_verified": False`.
+Every login failed with `[OIDC] email_verified claim is missing or false` — which the UI shows as **"Invalid
+Credentials"**, a message that sends you hunting for a wrong client secret. So `OIDC_REQUIRES_EMAIL_VERIFICATION=false`.
 
-The risk that check guards is real here: the `default-user-settings` prompt stage has an **editable
-`email` field**, so any user can change their own address and, with the check off, land in another
-member's Mealie account on the next login. **Mitigation, and it is UI work:** remove the `email` field
-from that prompt stage so addresses are admin-assigned only.
+**It may stay off only while users cannot edit their own `email`**, and only while Mealie matches accounts by
+`OIDC_USER_CLAIM=preferred_username`. Both hold today. The first is a tenant default that no file here pins, so it is
+checked after every Authentik upgrade ([below](#after-every-authentik-upgrade)).
 
 The alternative — a local `email` scope mapping emitting `email_verified: true`, mirroring the local
 `profile` mapping — was rejected: it asserts a verification that never happened, and it would do so for
 every provider bound to it rather than for the one application whose trade-off this is.
 
-**Local logins are off** (`ALLOW_PASSWORD_LOGIN=false`, 2026-09-18) and the seeded
-`changeme@example.com` admin is deleted, so Authentik is the only way into the UI. **There is no local
-break-glass**: if Authentik is unreachable — realistically OpenBao sealed after a reboot, which takes
-Authentik's secrets with it — nobody reaches Mealie's UI until it is back, or until the flag is set to
+**Local logins are off** (`ALLOW_PASSWORD_LOGIN=false`) and the seeded admin is deleted, so Authentik is the only way into
+the UI. **There is no local break-glass**: if Authentik is unreachable — realistically OpenBao sealed after a reboot, which
+takes Authentik's secrets with it — nobody reaches Mealie's UI until it is back, or until the flag is set to
 `true` and a local user is created. An **API token** (Settings → API tokens) still authenticates
 directly against Mealie, unaffected by OIDC; that is both the agent layer's connection and the way to
 drive the instance while the IdP is down.
 
-**Sessions outlive the browser** (`OIDC_REMEMBER_ME=true`, `TOKEN_TIME=720`, 2026-10-26). Without
+**Sessions outlive the browser** (`OIDC_REMEMBER_ME=true`, `TOKEN_TIME=720`). Without
 remember-me an OIDC login gets a cookie with no `max-age`, and Authentik's own session is also
 browser-scoped (`default-authentication-login`, `session_duration=seconds=0`). On iOS, closing a
 home-screen web app closes that browser, so every cold start was a full password + MFA login.
@@ -668,44 +547,20 @@ home-screen web app closes that browser, so every cold start was a full password
 it within 30 days never sees Authentik. The cost: removing `mealie.user` in Authentik blocks the next
 OIDC login, not a session already open. Authentik's session length was left alone; it is fleet-wide.
 
-### Setting up the client secret
-
-Once, after the blueprint has landed. The secret is the only manual step — the blueprint deliberately
-does not set `client_secret`, so Authentik generates one and a re-apply never disturbs it.
-
-```bash
-# Provider exists? 404 until the blueprint has landed:
-curl -s -o /dev/null -w '%{http_code}\n' \
-  https://auth.irha.cz/application/o/mealie-server1-production/.well-known/openid-configuration
-
-# Client secret: Authentik UI → Applications → Providers → mealie-server1-production → Edit
-export BAO_ADDR=https://vault.server3.homelab.irha.cz
-read -rs S && bao kv patch secret/server1/mealie oidc-client-secret="$S"; unset S
-```
-
-`patch`, **not** `put`: `put` replaces the whole path and would drop `postgres-password`, which is the
-password of a running database.
-
-ESO picks it up within its refresh interval (or force it:
-`kubectl --context admin@server1 -n mealie annotate externalsecret mealie-oidc force-sync=$(date +%s) --overwrite`),
-Reloader restarts the pod, and the login button appears. Until then the `mealie-oidc` ExternalSecret
-reports `SecretSyncedError` and Mealie runs on local accounts — the Deployment's `envFrom` is
-`optional: true` precisely so this ordering is safe.
-
 ## Open WebUI
 
 The household assistant at `assistant.irha.cz`. Authentik side is the `open-webui` entry in the matrix;
 the Open WebUI side is env on its Deployment
 ([`gitops/k8s-manifests/server1/open-webui/Deployment.yaml`](../gitops/k8s-manifests/server1/open-webui/Deployment.yaml)).
+The client secret is copied once by hand: [secrets.md](secrets.md#server1open-webui).
 
 **Why confidential.** Open WebUI registers the OIDC provider only when `OAUTH_CLIENT_ID`, a client
-secret and `OPENID_PROVIDER_URL` are all present (`config.py`, read at the v0.11.3 tag). There is no
+secret and `OPENID_PROVIDER_URL` are all present. There is no
 PKCE-only mode. A missing secret degrades to "no OAuth" rather than breaking the pod, which is why
 `ExternalSecret.oidc.yaml` is consumed with `envFrom … optional: true`.
 
-**The callback is `/oauth/oidc/login/callback`, not `/oauth/oidc/callback`.** v0.11.3 routes both and
-marks the second `# Legacy endpoint` in its own `main.py`. The non-deprecated path was registered while
-nothing was deployed and the choice was still free. It is `matching_mode: strict`, so this string and
+**The callback is `/oauth/oidc/login/callback`, not `/oauth/oidc/callback`.** Open WebUI routes both and
+marks the second `# Legacy endpoint` in its own `main.py`. It is `matching_mode: strict`, so the matrix and
 `OPENID_REDIRECT_URI` must stay character-identical.
 
 **Two rungs, not three.**
@@ -725,8 +580,7 @@ and matches nothing*. With the claim absent the gate never runs and the login fa
 `DEFAULT_USER_ROLE`. That is why the Deployment pins `DEFAULT_USER_ROLE=pending` explicitly: it makes
 the failure inert instead of silently admitting every Authentik account.
 
-**`email_verified` is not read at all.** The string appears nowhere in the v0.11.3 source, so
-Authentik's hardcoded `"email_verified": false` is simply irrelevant here — unlike Mealie, which had to
+**`email_verified` is not read at all**, so Authentik's hardcoded `false` is irrelevant here — unlike Mealie, which had to
 have the check disabled. `OAUTH_MERGE_ACCOUNTS_BY_EMAIL` stays at its default `false` for the separate
 reason that `User.email` is `unique=False` on this IdP while `User.username` is `unique=True`.
 
@@ -736,7 +590,7 @@ management gating so the instance can be initialized"* — and the account is pr
 post-insert. So whoever logs in first becomes admin **even without `open-webui.user`**. The window
 closes once one account exists; claim it deliberately on a fresh install.
 
-**Local logins are off** (`ENABLE_LOGIN_FORM=false`, 2026-09-20) and no local account was ever created,
+**Local logins are off** (`ENABLE_LOGIN_FORM=false`) and no local account was ever created,
 so Authentik is the only way in. Unlike Mealie, recovery does **not** require Authentik: the flag is a
 PersistentConfig key, so flipping the row in PostgreSQL and restarting brings the form back.
 
@@ -744,18 +598,12 @@ PersistentConfig key, so flipping the row in PostgreSQL and restarting brings th
 update config set value = 'true' where key = 'ui.enable_login_form';
 ```
 
-**PersistentConfig outranks the environment for every non-`oauth.` key.** `ENABLE_PERSISTENT_CONFIG`
+**Stored settings win over the environment, for every key that does not start with `oauth.`** `ENABLE_PERSISTENT_CONFIG`
 defaults to true, so a key written to the `config` table at first boot wins over the Deployment
-forever. Measured 2026-09-20: `ui.enable_login_form` read `true` while the manifest said `false`, with
-ArgoCD green throughout. Changing such a value takes a `delete from config where key = '<key>'` plus a
-restart, which makes the next boot re-seed it from env. `oauth.*` keys are exempt because
-`ENABLE_OAUTH_PERSISTENT_CONFIG=false`, which also renders the Admin Panel's OAuth section read-only —
+forever, with ArgoCD green throughout (measured with `ui.enable_login_form`, 2026-09-20). Changing such a value takes a
+`delete from config where key = '<key>'` plus a restart, which makes the next boot re-seed it from env. `oauth.*` keys are
+exempt because `ENABLE_OAUTH_PERSISTENT_CONFIG=false`, which also renders the Admin Panel's OAuth section read-only —
 the honest rendering of a GitOps-managed setting.
-
-**Reloader does not cover the first arrival of the secret.** `reloadOnCreate` is the chart default
-`false` and is not overridden fleet-wide, so Reloader reacts to *updates* of a referenced Secret but not
-to its *creation*. The first time the OIDC secret lands, the pod keeps its boot-time env and needs a
-manual `kubectl rollout restart deploy/open-webui`. The same applies to Mealie.
 
 ## Headlamp
 
@@ -774,7 +622,7 @@ The identity kube-apiserver builds: username `oidc:<authentik username>` (claim 
 never collide with a ServiceAccount), groups from the `roles` claim with **no** prefix. The bindings name
 those claim values literally, so renaming a rung in the matrix renames a Kubernetes group.
 
-**Public + PKCE, not confidential.** Chart 0.45.0 omits `-oidc-client-secret` entirely when
+**Public + PKCE, not confidential.** The chart omits `-oidc-client-secret` entirely when
 `clientSecret` is empty, so there is no secret to wire from OpenBao to server1 or server2.
 
 **extraArgs, not structured authentication.** Talos 1.13's schema rejects
@@ -784,8 +632,6 @@ topology. Revisit after the Talos 1.14 upgrade.
 
 **Order matters, per cluster:** blueprint → apiserver → Headlamp values. Headlamp values landing before
 the apiserver trusts the issuer means a 401 on every login.
-
-Rolled out 2026-09-17, server2 → server1 → server3.
 
 ### Traps
 
@@ -820,58 +666,23 @@ passes a single argument, and every call fails silently with empty output.
 
 ## Adding an application
 
-Edit [`gitops/helm-values/server3/authentik-blueprints.yaml`](../gitops/helm-values/server3/authentik-blueprints.yaml):
+The skill `authentik-blueprints` has the procedure: add an entry to
+[the matrix](../gitops/helm-values/server3/authentik-blueprints.yaml), push, wait until ArgoCD has synced and the worker has
+applied the blueprint, then add users to the new groups in the UI. Two rules decide whether the result is safe:
 
-```yaml
-  - name: my-app
-    title: My App
-    hostPrefix: apps
-    basePath: /my-app          # omit if served at the host root
-    roles:
-      - name: admin
-        inherits: editor
-      - name: editor
-        inherits: reader
-      - name: reader
-    environments:
-      - { cluster: server1, stage: sandbox }
-      - { cluster: server1, stage: production }
-      - { stage: local }       # localPort: 5173 by default
-```
+**An application needs a role.** An Application with no policy binding is readable by **every** user, because Authentik
+fails open there. The chart refuses to render one.
 
-Then push, wait until ArgoCD has synced `authentik-server3` (up to about 10 minutes) and the worker has
-applied the blueprint ([Operational notes](#operational-notes)), and add users to the new groups in the UI.
-
-The chart refuses to render an application with no roles: an Application with no policy binding is
-readable by **every** user, because Authentik fails open there.
-
-**Rule: no application may match accounts by email.** Many apps default to it — Mealie's
-`OIDC_USER_CLAIM` did until 2026-09-18. Two measured reasons it is the wrong key here:
+**No application may match accounts by email.** Many apps default to it. Two reasons it is the wrong key here:
 `User.email` is `unique=False` in Authentik's schema, so two accounts may hold one address; and
-the ban on users editing their own email is an authentik *tenant default*, not something this
-repo pins (`authentik_tenants.tenant` is absent from the blueprint schema — only
-`authentik_tenants.domain` is there). Match on `preferred_username`, which is unique and is
+the ban on users editing their own email is an Authentik *tenant default*, not something this
+repo pins (the blueprint schema has no `authentik_tenants.tenant`, only
+`authentik_tenants.domain`). Match on `preferred_username`, which is unique and is
 already what `sub` carries.
 
-The defaults that back this up are worth re-checking after any Authentik upgrade:
-
-```bash
-kubectl --context admin@server3 -n authentik exec deploy/authentik-worker -- ak shell -c "
-from authentik.tenants.models import Tenant
-from authentik.core.models import Group
-t = Tenant.objects.first()
-print('username', t.default_user_change_username, '| email', t.default_user_change_email)
-print('group overrides:', [g.name for g in Group.objects.exclude(attributes={})
-                           if any('can-change' in str(k) for k in g.attributes)])"
-```
-
-Expected: `username False | email False` and an empty override list. A group carrying
-`goauthentik.io/user/can-change-username` or `…/can-change-email` set true re-opens self-service
-editing for its members, which is what makes an identifier stop being one.
-
-Note that the fields still *render* on the account page. Presence is not editability: the
+The email and username fields still *render* on the account page. Presence is not editability: the
 `default-user-settings` prompt stage carries a `validation_policies` entry that refuses the change
-("Not allowed to change username."). Do not try to remove those fields — authentik's own blueprint
+("Not allowed to change username."). Do not try to remove those fields — Authentik's own blueprint
 manages that stage's field list and will restore them.
 
 ## Adding or changing a role
@@ -888,6 +699,21 @@ Add a rung to that application's `roles` list and point the rung above it at the
 
 Renaming a role is a **create plus an orphan**: the new group appears, the old one keeps its members
 and its binding. Delete the old group in the UI and re-add its members.
+
+## Removing an application
+
+**Blueprints do not prune.** Removing an entry from the matrix stops *managing* its objects; it does not delete them. A
+removed or renamed group keeps its members, its bindings and the access they grant until someone deletes it. On 2026-09-13, removing the IoT estate
+from server2 left OAuth2 providers **with live credentials** behind, invisible to git.
+
+**So a removal is two commits:** first `state: absent` on the entry and nothing else, then, once that has been applied, the
+entry itself. The checklist is in the skill `authentik-blueprints`.
+
+Keep `roles` and `environments` on the way out — they are how the chart knows which group names
+and slugs to delete. The chart refuses an absent entry with no `roles` for exactly that reason,
+and refuses a present client or device still naming an absent application in `accesses`.
+
+The second commit is safe to delay: once the objects are gone, a deletion entry is a no-op on every later apply.
 
 ## Onboarding a household member
 
@@ -1161,7 +987,7 @@ Wait for the next 30-second window after enrolment, then log in once through the
 
 ## The login surface
 
-Three protections on the authentication flow, live on server3 since 2026-09-21. They exist because
+Three protections on the authentication flow. They exist because
 `auth.irha.cz` is meant to be published: on a LAN-only host none of them matter much, and the day
 the name resolves from outside, all three do.
 
@@ -1170,7 +996,7 @@ Configured from the `hardening` block in
 rendered into its own ConfigMap key — a separate `BlueprintInstance` from the applications graph and
 from onboarding, so a failure in one cannot take the others down.
 
-The flow, after the change:
+The flow:
 
 ```
 order  10  default-authentication-identification
@@ -1183,19 +1009,16 @@ order 100  default-authentication-login
 ### No username enumeration
 
 `show_matched_user` is **off**. It does *not* remove the avatar from the password screen — a common
-misreading, and one worth writing down because the screen looks unchanged at a glance. What it does
-is set the pending-user identifier to **the literal string that was typed**
-(`stages/identification/stage.py:451`), so the page echoes your input rather than resolving it to
-the account's real username and display name. Type someone's email and you see the email back, not
+misreading, because the screen looks unchanged at a glance. What it does
+is set the pending-user identifier to **the literal string that was typed**, so the page echoes your input rather than
+resolving it to the account's real username and display name. Type someone's email and you see the email back, not
 who it belongs to.
 
 **The other half of the oracle is `pretend_user_exists`, not `show_matched_user`.** With it `False`,
 a username that does not exist raises "Failed to authenticate." at the identification stage while a
 real one advances to the password prompt — enumeration in a single request, regardless of anything
-else here. It is a **Django model default** (`stages/identification/models.py:87`, `default=True`),
-not a value any blueprint writes — upstream's included. So an upgrade will not move it: a migration
-does not rewrite an existing row's value for an unchanged field. The realistic way it flips is
-somebody toggling it in the admin UI. This chart does not pin it.
+else here. **Nothing in git pins it.** It is a model default (`True`) that no blueprint writes, upstream's included, so an
+upgrade will not move it. The realistic way it flips is somebody toggling it in the admin UI.
 
 The test that actually discriminates, and the one to re-run after an upgrade: submit a real username
 and a made-up one in a private window. **The two screens must be indistinguishable.** A test account
@@ -1291,7 +1114,7 @@ QR. No third-party app is needed — this is built into iOS 18 / macOS 15 and la
 ### After every Authentik upgrade
 
 All three protections update objects **upstream also manages**, so an upgrade can revert a field
-with nothing failing. This is the check, and it takes one command:
+with nothing failing. This is the check:
 
 ```bash
 kubectl --context admin@server3 -n authentik exec deploy/authentik-worker -- ak shell -c "
@@ -1320,7 +1143,26 @@ Two lines decide whether anyone can log in at all:
   unconditionally — that is every login refused at order 15.
 - **`mfa chooser` must not be empty.** See the `CONFIGURATION_ERROR` note above.
 
-Before pushing any change to this blueprint, dry-run it through Authentik's own importer, which
+The rule against [matching accounts by email](#adding-an-application) and Mealie's switched-off check rest on two tenant
+defaults. Check them in the same go:
+
+```bash
+kubectl --context admin@server3 -n authentik exec deploy/authentik-worker -- ak shell -c "
+from authentik.tenants.models import Tenant
+from authentik.core.models import Group
+t = Tenant.objects.first()
+print('username', t.default_user_change_username, '| email', t.default_user_change_email)
+print('group overrides:', [g.name for g in Group.objects.exclude(attributes={})
+                           if any('can-change' in str(k) for k in g.attributes)])"
+```
+
+Expected: `username False | email False` and an empty override list. A group carrying
+`goauthentik.io/user/can-change-username` or `…/can-change-email` set true re-opens self-service
+editing for its members, which is what makes an identifier stop being one.
+
+### Before changing the hardening or onboarding blueprint
+
+Dry-run it through Authentik's own importer, which
 catches what `helm unittest` cannot — a model path that does not exist, a field a serializer
 rejects, and an `!Find` that does not resolve. It runs inside a transaction and rolls back:
 
@@ -1341,7 +1183,7 @@ for l in logs:
 ```
 
 Expect `VALID: True` with no warnings. Anything less is a blueprint that would have failed silently
-about an hour after the push, in a worker log nobody is watching.
+after the push, in a worker log nobody is watching.
 
 **A blueprint entry must satisfy the serializer's cross-field validation, not only name the fields
 it changes.** The importer updates with `partial=True`, so unmentioned fields keep their stored
@@ -1373,73 +1215,6 @@ was used; they see the same `sub`, the same `roles`, the same account.
 the flow's context to survive the OAuth round-trip, and the only thing that carries it is the
 enterprise Source Stage (`/authentik/enterprise/stages/source/stage.py`); this instance is
 unlicensed. So people enroll with a password and link social accounts afterwards.
-
-## Operational notes
-
-- **A synced ConfigMap is not an applied blueprint.** ArgoCD syncs a push by itself within about 10
-  minutes; the worker applies it after that, on its own schedule.
-- **Do not run `ak apply_blueprint` by hand while the scheduled apply is running.** Two importers on
-  the same blueprint contend on row locks, and the loser sets `BlueprintInstance.status` to `error`
-  even though the content is fine — observed repeatedly on 2026-09-09, recovering to `successful` on
-  the next uncontended scheduled run. Reach for a manual apply only to read an error message, and
-  expect the status to flap while you do.
-- **Discovery is a cron, not a timer, and it applies only on a changed hash.**
-  `blueprints_discovery` runs at `57 * * * *` (read from `Schedule.objects` on 2026-09-17), computes
-  the mounted file's hash, and applies only if it moved. So a push can wait up to an hour, and
-  `BlueprintInstance.last_applied` reading ten hours old is **correct**, not stuck. An earlier version
-  of this line said "~15 minutes, the discovery timer being ~10 min of it" — there is no such timer.
-- **The discovery run that fires right after ArgoCD writes the ConfigMap can read the OLD file.** The
-  kubelet takes up to a minute to propagate a ConfigMap into a mounted volume. Measured 2026-09-17:
-  ArgoCD wrote it at 05:32:2x, discovery ran at 05:32:31 and left `last_applied` on the previous day,
-  and the change did not land until the following run. **A discovery that completes is not proof your
-  change applied** — compare `last_applied`, or query the objects.
-- **To force one, enqueue discovery rather than importing by hand:**
-  `ak shell -c "from authentik.blueprints.v1.tasks import blueprints_discovery; blueprints_discovery.send()"`.
-  That goes through the worker's queue, so it cannot contend with the scheduled apply the way a
-  second importer inside `ak apply_blueprint` does (see above). `.send()` only enqueues: the row sits
-  at `queued` in `authentik.tasks.models.Task` until the worker picks it up, which took ~10 minutes
-  once — `queued` is not a failure.
-- The import is **one transaction**, so the objects appear all at once at the end — an empty query
-  midway means "still running", not "failed". Once it does run, the import itself took ~5 min for
-  this matrix.
-- **Removing an application is TWO commits, because blueprints do not prune.** Deleting an entry
-  from the matrix stops *managing* its objects; it does not delete them. On 2026-09-13, removing the
-  IoT estate from server2 left six OAuth2 providers **with live credentials** behind — invisible to
-  git, and deleted by hand in the UI afterwards. So:
-  1. set `state: absent` on the entry and change **nothing else**. The chart re-renders the same
-     slugs as deletion entries — Application first (its policy bindings are CASCADE and go with
-     it), then the provider (`Application.provider` is `SET_DEFAULT`, so deleting it first would
-     leave a provider-less Application), then each role group (`Group.parents` is m2m, so a parent
-     deletion only drops the relation), plus a client's or device's own mapping pair, a device's
-     service account, and the cluster's outpost if its last proxy just went.
-  2. once that apply has landed, delete the entry from the matrix.
-
-  Keep `roles` and `environments` on the way out — they are how the chart knows which group names
-  and slugs to delete. The chart refuses an absent entry with no `roles` for exactly that reason,
-  and refuses a present client or device still naming an absent application in `accesses`.
-  Step 2 is safe to delay: Authentik's ABSENT branch deletes the instance if the identifiers find
-  one and logs *"Entry to delete with no instance, skipping"* if they do not, so a spent deletion
-  entry is a no-op on every later apply.
-- **Group parentage is a materialized view** (`authentik_core_groupancestry`), refreshed by a Postgres
-  trigger on every parentage change. Nothing to configure, but if a claim looks stale after a
-  parentage change, suspect that view rather than the mapping.
-- **`AUTHENTIK_SECRET_KEY` is a first-class backup artefact.** A Postgres restore without the identical
-  key yields credentials that do not decrypt. Never rotate it.
-- **The bootstrap values create `akadmin` on first startup only.** Rotating them in OpenBao afterwards
-  does nothing to a running install.
-- **An Authentik upgrade can silently revert the login-surface hardening.** `show_matched_user` and
-  the MFA validation stage live on objects upstream's own blueprints manage too, so an upgrade can
-  move a field with nothing failing and no error anywhere. Re-run the check
-  in § The login surface after every upgrade. Two of its lines are the difference between "a setting
-  drifted" and "nobody can log in": the deny stage at order 15 must keep at least one policy bound
-  to it, or it refuses every login unconditionally, and the MFA chooser must not come back empty, or
-  `CONFIGURATION_ERROR` fails the stage for everyone.
-- **`pretend_user_exists` is not pinned by this chart**, and it is what stops a made-up username
-  from being distinguishable from a real one. It is a model default (`default=True`) that no
-  blueprint writes, so an upgrade will not move it — but nothing in git holds it either, and a UI
-  toggle would go unnoticed. The A/B test in § The login surface is what catches it.
-- **`authentik_rbac.Role` is not used at all.** That model governs who may administer Authentik itself
-  and never reaches an application's token.
 
 ## Where things live
 

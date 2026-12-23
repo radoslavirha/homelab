@@ -142,7 +142,8 @@ read -rs S && bao kv put secret/server3/openbao oidc-client-secret="$S"; unset S
 bao kv metadata get secret/server3/openbao
 ```
 
-Rotating it also means bumping `oidc_client_secret_version`. See [identity.md](identity.md#openbao).
+**Rotation:** *Regenerate* in Authentik, the `put` above, bump `oidc_client_secret_version`, then `terraform apply`. Between
+*Regenerate* and the apply every OIDC login fails. Why the bump is needed: [identity.md](identity.md#openbao).
 
 ---
 
@@ -493,11 +494,16 @@ blueprint leaves a field it does not mention untouched, so the value survives ev
 from the Authentik UI (Applications → Providers → `mealie-server1-production`) and **patch** it in:
 
 ```bash
+# 404 until the blueprint has created the provider
+curl -s -o /dev/null -w '%{http_code}\n' \
+  https://auth.irha.cz/application/o/mealie-server1-production/.well-known/openid-configuration
+
 read -rs S && bao kv patch secret/server1/mealie oidc-client-secret="$S"; unset S
 ```
 
 `patch`, **not** `put` — `put` replaces the whole path and would drop `postgres-password`, which is a
-running database's password. Full runbook: [identity.md](identity.md#mealie). It is consumed by its own
+running database's password. After the first copy, [restart the pod](#the-first-arrival-of-a-secret).
+Why the client is confidential and what else the login needs: [identity.md](identity.md#mealie). The key is consumed by its own
 ExternalSecret (`mealie-oidc`), separate from the PostgreSQL one so that a missing OIDC secret cannot
 take `postgres-password` down with it: ESO has no per-key optional, and one failed entry stops the
 whole ExternalSecret.
@@ -547,8 +553,8 @@ read -rs S && bao kv patch secret/server1/open-webui oauth-client-secret="$S"; u
 ```
 
 `patch`, **not** `put`: `put` would drop the two keys above, and with them the database login. Until the key exists the
-ExternalSecret `open-webui-oidc` reports `SecretSyncedError`; it is separate from the other one for that reason.
-More: [identity.md](identity.md#open-webui).
+ExternalSecret `open-webui-oidc` reports `SecretSyncedError`; it is separate from the other one for that reason. After the
+first copy, [restart the pod](#the-first-arrival-of-a-secret). More: [identity.md](identity.md#open-webui).
 
 ---
 
@@ -617,6 +623,19 @@ A running pod never sees a changed Secret: env vars are frozen at container star
 ```bash
 kubectl --context admin@<cluster> annotate externalsecret <name> -n <ns> force-sync=$(date +%s) --overwrite
 ```
+
+### The first arrival of a Secret
+
+Reloader reacts to updates of a Secret, not to its creation: `reloadOnCreate` is off. So when a Secret that a pod reads as
+optional arrives for the first time, the pod keeps the environment it booted with. That is the case for the OIDC client
+secrets of Mealie and Open WebUI. Check that the ExternalSecret is synced, then restart the pod:
+
+```bash
+kubectl --context admin@server1 -n mealie get externalsecret mealie-oidc
+kubectl --context admin@server1 -n mealie rollout restart deploy/mealie   # Open WebUI: -n open-webui deploy/open-webui
+```
+
+### What Reloader does not restart
 
 **Telegraf — manual.** The chart has no Deployment-level annotations key, so Reloader cannot be opted in from values. After rotating `telegraf-influxdb2-credentials` or `telegraf-mqtt-credentials`:
 
