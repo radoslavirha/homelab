@@ -1,7 +1,7 @@
 # knowledge-base-mcp — ApplicationSet (server1 × production only)
 # The knowledge-base MCP server (homelab-apps mcp/knowledge-base-mcp): MCP clients (Claude Code,
 # Claude on the web or phone) search and read the knowledge bases in knowledge-base-api through
-# it. One MCP endpoint per knowledge base, all under mcp.irha.cz/kb/, and a twin of each for CI agents.
+# it. One MCP endpoint per knowledge base, all under mcp.irha.cz/kb/ — /kb/development today.
 # Chart: gitops/helm-charts/app/ (the /kb route), plus raw manifests for the one route the chart
 # cannot express (the Protected Resource Metadata path — see the k8s-manifests directory).
 # Production only, like knowledge-base-api, the only place its knowledge bases exist: there is

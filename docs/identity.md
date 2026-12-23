@@ -36,6 +36,7 @@ in the private knowledge base (skill `knowledge-base`).
 - Adding an application
 - Adding or changing a role
 - Onboarding a household member
+- The CI user `claude-ci`
 - The E2E test user
 - The login surface
 - Adding a social source
@@ -176,7 +177,7 @@ grant. "Remove their access" means removing the *lowest* membership they hold, n
 | `miot-bridge` | none — REST surface operated by hand | admin → editor → reader | server1 × sandbox · production, + local |
 | `interactive-map-feeder` | none — reads of public CHMU data | admin → editor → reader | server1 × sandbox · production, + local |
 | `knowledge-base-api` | none — REST at `api.server1.homelab.irha.cz/kb/knowledge-base`, LAN only; the host in the matrix is nominal | admin → editor → reader. The **audience** callers' tokens carry, one for every knowledge base: the API is one resource, and one request may span several knowledge bases. It authorizes on no `knowledge-base-api.*` role — each knowledge base has its own application below, whose roles reach the token through `accesses`. The MCP endpoints differ on purpose: each is a resource of its own, so its tokens carry the knowledge base's application as `aud` | server1 production, + local |
-| `knowledge-base-development` · `knowledge-base-loxone` | none — one application per knowledge base, for both ways in: the knowledge-base MCP server's endpoint (`mcp.irha.cz/kb/<id>`, an OAuth resource server; people log in through `knowledge-base-mcp-clients`, so the host in the matrix is nominal; agents in CI use the endpoint's twin `mcp.irha.cz/kb/<id>-agents` with `knowledge-base-agents`) and knowledge-base-api's REST routes (reached through `postman`, `knowledge-base-ui` and `knowledge-base-mcp`, which list it in `accesses`). Replaced `knowledge-base-mcp-development` / `knowledge-base-mcp-loxone` | admin → editor → reader, members added in the UI: reader searches and reads, editor writes (create a note, write or delete a document), admin reindexes (REST only). knowledge-base-api maps KB `<id>`'s `READER` / `EDITOR` / `ADMIN`, and the MCP endpoint its `READER` / `EDITOR`, to `knowledge-base-<id>.<level>` | server1 production, + local |
+| `knowledge-base-development` · `knowledge-base-loxone` | none — one application per knowledge base, for both ways in: the knowledge-base MCP server's endpoint (`mcp.irha.cz/kb/<id>`, an OAuth resource server; people log in through `knowledge-base-mcp-clients`, so the host in the matrix is nominal) and knowledge-base-api's REST routes (reached through `postman`, `knowledge-base-ui` and `knowledge-base-mcp`, which list it in `accesses`). Replaced `knowledge-base-mcp-development` / `knowledge-base-mcp-loxone` | admin → editor → reader, members added in the UI: reader searches and reads, editor writes (create a note, write or delete a document), admin reindexes (REST only). knowledge-base-api maps KB `<id>`'s `READER` / `EDITOR` / `ADMIN`, and the MCP endpoint its `READER` / `EDITOR`, to `knowledge-base-<id>.<level>` | server1 production, + local |
 | `homelab-dashboard` | `dashboard.server3.homelab.irha.cz` | admin → editor → reader | server3 production, + local |
 | `argocd` | `argocd.server3.homelab.irha.cz` | admin → editor → reader | server3 production |
 | `grafana` | `grafana.irha.cz` | admin → editor → reader | server3 production |
@@ -185,11 +186,10 @@ grant. "Remove their access" means removing the *lowest* membership they hold, n
 | `mealie` | `mealie.irha.cz` — **confidential**, see [Mealie](#mealie) | `admin` → `user` — **two rungs**, because Mealie has only `OIDC_ADMIN_GROUP` and `OIDC_USER_GROUP` | server1 production |
 | `open-webui` | `assistant.irha.cz` — **confidential**, see [Open WebUI](#open-webui) | `admin` → `user` — **two rungs**: `OAUTH_ALLOWED_ROLES` gates who may log in and `OAUTH_ADMIN_ROLES` grants admin, so a middle rung would be a claim nothing reads | server1 production |
 | `postman` | none — a client, not an API | `user` (the access gate only) | one client, every environment |
-| `knowledge-base-mcp-clients` | none — `kind: client` shared by every MCP client app (Claude Code; Claude on the web, desktop and phone); one registration, because an MCP endpoint trusts one issuer; `accesses` lists `knowledge-base-development` and `knowledge-base-loxone` | `user` (the access gate only) | one client: server1 production + local |
+| `knowledge-base-mcp-clients` | none — `kind: client` shared by every MCP client app (Claude Code; Claude on the web, desktop and phone) and by the agents in CI (`claude-ci`); one registration, so the MCP server trusts one issuer; `accesses` lists `knowledge-base-development` and `knowledge-base-loxone` | `user` (the access gate only) | one client: server1 production + local |
 | `knowledge-base-ui` | `knowledge-base-ui` at `apps.server1…/knowledge-base` — `kind: client` for the knowledge-base web UI (homelab-apps `ui/knowledge-base-ui`), public + PKCE, no refresh token; calls knowledge-base-api's REST routes. Its own client rather than `postman` (a browser-held token would reach every API) or `knowledge-base-mcp-clients` (refresh tokens); `accesses` lists `knowledge-base-api` and every `knowledge-base-<id>`, so a new knowledge base is one more entry here too. Redirect URIs: the deployed UI and the local dev server; no post-logout URI, so logout ends on Authentik's page | `user` (the access gate only) | one client: server1 production |
 | `interactive-map` | none — an ESP32, `kind: device` | none of its own; holds `interactive-map-feeder.reader` | one client: server1 production + local |
 | `knowledge-base-mcp` | none — the knowledge-base MCP server calling knowledge-base-api as itself, for every knowledge base it serves, `kind: device` (an MCP server may not pass its caller's token through) | none of its own; holds `editor` on `knowledge-base-api` (for the `aud`) and on every `knowledge-base-<id>` it serves (what the API authorizes on) | one client: server1 production + local |
-| `knowledge-base-agents` | none — agents that run unattended in CI, `kind: device`. Its issuer is its own and an MCP endpoint trusts one, so it is accepted only on `mcp.irha.cz/kb/<id>-agents`, not on the endpoints people use | none of its own; holds `reader` on `knowledge-base-development` and `knowledge-base-loxone`, never more: these agents read text strangers can post | one client: server1 production |
 | `longhorn` | `longhorn.<cluster>.homelab.irha.cz` — **`kind: proxy`**, see [Proxies](#proxies--uis-with-no-login-of-their-own) | `admin` (the access gate only) | server1 · server2 · server3, production |
 | `hubble` | `hubble.<cluster>.homelab.irha.cz` — **`kind: proxy`**, the Cilium flow UI in `kube-system` | `admin` (the access gate only) | server1 · server2 · server3, production |
 | `traefik` | `traefik.<cluster>.homelab.irha.cz` — **`kind: proxy`**, and the one guarded by an **IngressRoute** rather than an HTTPRoute | `admin` (the access gate only) | server1 · server2 · server3, production |
@@ -202,7 +202,7 @@ grant. "Remove their access" means removing the *lowest* membership they hold, n
 |---|---|---|---|---|
 | Who drives it | a human's browser | a human | a machine | a human's browser |
 | Authentik `client_type` | public — or confidential with `confidential: true` | public | **confidential** | confidential — **Authentik's choice, not ours** |
-| Grants | code + refresh | code | **client_credentials** | code + client_credentials + password, **all forced by Authentik** |
+| Grants | code + refresh | code; opt-in: refresh, client_credentials | **client_credentials** | code + client_credentials + password, **all forced by Authentik** |
 | Redirect URIs | derived from the host | `redirectUris` | **none** | **derived by Authentik** from `external_host` |
 | Roles claim from | its own groups | the human's groups at the target | **the role named in `accesses`** | **nothing — no token ever reaches the app** |
 | Environments | one Application each | **one client, spanning all** | **one client, spanning all** | one Application each |
@@ -438,6 +438,11 @@ What the chart does with it:
   `days=30`, rotated on use, so an idle limit). Revocation becomes: disable the user or drop them from
   the gate group, and the next refresh is refused. The client still has to ask for `offline_access`,
   which it does only if the MCP server advertises it in its scopes (homelab-apps).
+- **No machine login, unless `clientCredentials: true`** (kind `client` only), set on
+  `knowledge-base-mcp-clients` for [`claude-ci`](#the-ci-user-claude-ci). It adds the
+  `client_credentials` grant: a user in the gate group sends their username and an **app password** to
+  the token endpoint and gets the token they would get by logging in. No login flow runs, so MFA is not
+  asked. That goes for everyone in the gate group, because any user may create an app password.
 - **No `meta_launch_url`, no logout URI, no host.** The callback belongs to the tool, via `redirectUris`.
 
 **One client, every environment.** A `client` or `device` entry renders exactly one Application whose
@@ -987,6 +992,54 @@ Both flows are rendered by the blueprint chart from the `onboarding` block in
 [`gitops/helm-values/server3/authentik-blueprints.yaml`](../gitops/helm-values/server3/authentik-blueprints.yaml),
 into their own ConfigMap key — a separate `BlueprintInstance` from the applications graph, so a
 failure in one cannot take the other down.
+
+## The CI user `claude-ci`
+
+The service account for agents that run in CI and read the knowledge bases through the MCP server.
+It uses what people use: the client `knowledge-base-mcp-clients` and the endpoints
+`mcp.irha.cz/kb/<id>`. Only the way to the token differs.
+
+| | |
+|---|---|
+| Type | service account, created in the UI |
+| Groups | `knowledge-base-mcp-clients-user` (the gate), `knowledge-base-development-server1-production-reader`, `knowledge-base-loxone-server1-production-reader` |
+| Token | `client_credentials` with username and app password, 30 minutes, no refresh token: a longer run asks again |
+| MFA | none, because no login flow runs |
+
+**Why no MFA here, and MFA for the test users.** A user that tests a login page must go through it as a
+person does, so `claude` and its siblings keep password and MFA. `claude-ci` only calls an API. A TOTP
+code works once per 30 seconds and a rejected one counts toward the lockout, so parallel CI runs could
+lock it out.
+
+**Reader only.** These agents read text that strangers can post, and the app password is the whole
+credential. What a tricked agent or a leak can do has to stay at reading. An agent that writes gets a
+user of its own, used only where no public text is read.
+
+### Setting it up
+
+```
+- [ ] Authentik → Directory → Users → New User → Service Account: username `claude-ci`, no group of
+      its own. Note the expiry date: the default is 360 days, and CI stops working on that day.
+- [ ] Copy the generated app password from the confirmation screen. Never into a file or a chat.
+- [ ] Add it to the three groups above, nothing else.
+```
+
+To rotate: create a second app password for the user, hand it to CI, then delete the old one. To
+revoke: delete the app password or disable the user. A token already issued stays valid until it
+expires.
+
+### Verifying
+
+```bash
+# zsh. Prompts for the app password; prints the claims, never the token
+read -rs "P?app password: " && curl -s https://auth.irha.cz/application/o/token/ \
+  -d grant_type=client_credentials -d client_id=knowledge-base-mcp-clients -d username=claude-ci \
+  --data-urlencode password@<(printf %s "$P") --data-urlencode "scope=openid profile email roles" |
+  jq -r '.access_token // error(.error) | split(".")[1] | gsub("-";"+") | gsub("_";"/") | @base64d | fromjson | {iss, aud, roles}'; unset P
+```
+
+Want `iss` of `knowledge-base-mcp-clients`, both `knowledge-base-<id>-server1-production` in `aud`, and
+exactly the two `.reader` roles.
 
 ## The E2E test user
 

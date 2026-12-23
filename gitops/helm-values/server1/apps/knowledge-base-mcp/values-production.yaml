@@ -10,18 +10,13 @@
 # `scopes` adds offline_access to the default four: advertised in the metadata and the 401 challenge,
 # it is what makes Claude's connectors ask Authentik for a refresh token (blueprint `refreshToken: true`
 # on knowledge-base-mcp-clients); without it every 30-minute access token expiry is a reconnect.
-# The -agents endpoints leave it out: a client_credentials client gets no refresh token.
 #
-# Three Authentik clients, two directions:
+# Two Authentik clients, two directions:
 #   - inbound, people: tokens from the shared client registration `knowledge-base-mcp-clients`, for
 #     the knowledge base's own application `knowledge-base-development` in this environment
 #     (aud knowledge-base-development-server1-production), role knowledge-base-development.reader
 #     or .editor -- the same application and roles knowledge-base-api authorizes that knowledge
 #     base on. Same shape for each endpoint: knowledge-base-loxone for /loxone.
-#   - inbound, unattended agents in CI: tokens from `knowledge-base-agents` (client_credentials),
-#     on /development-agents and /loxone-agents. An endpoint trusts one issuer and that client has
-#     its own, so the same knowledge base is mounted a second time; audience and roles are the
-#     same. The client holds only .reader, so these endpoints never show it the writing tools.
 #   - outbound, the server itself: `knowledge-base-mcp` (client_credentials) on knowledge-base-api,
 #     holding knowledge-base-<id>.editor for every knowledge base it serves -- knowledge-base-api
 #     authorizes each knowledge base on its own roles. A knowledge base added here needs that
@@ -84,44 +79,6 @@ templates:
                           "EDITOR": "knowledge-base-loxone.editor"
                       },
                       "scopes": ["openid", "profile", "email", "roles", "offline_access"]
-                  }
-              },
-              {
-                  "path": "/development-agents",
-                  "kb": "development",
-                  "name": "development-kb-agents",
-                  "title": "Development knowledge base (CI agents)",
-                  "description": "Development knowledge base for the homelab repositories: decisions with the alternatives that were rejected, specs and plans, cross-repository contracts (MQTT topics, REST endpoints, URLs, auth), gotchas, and a mirror of the repositories' own docs.",
-                  "auth": {
-                      "issuer": "https://auth.irha.cz/application/o/knowledge-base-agents/",
-                      "audience": "knowledge-base-development-{{ .vars.cluster }}-{{ .app.namespace }}",
-                      "key": {
-                          "source": "jwks",
-                          "uri": "https://auth.irha.cz/application/o/knowledge-base-agents/jwks/"
-                      },
-                      "roles": {
-                          "READER": "knowledge-base-development.reader",
-                          "EDITOR": "knowledge-base-development.editor"
-                      }
-                  }
-              },
-              {
-                  "path": "/loxone-agents",
-                  "kb": "loxone",
-                  "name": "loxone-kb-agents",
-                  "title": "Loxone knowledge base (CI agents)",
-                  "description": "Loxone home automation knowledge base: block behaviour, wiring, measured data and integration with other systems.",
-                  "auth": {
-                      "issuer": "https://auth.irha.cz/application/o/knowledge-base-agents/",
-                      "audience": "knowledge-base-loxone-{{ .vars.cluster }}-{{ .app.namespace }}",
-                      "key": {
-                          "source": "jwks",
-                          "uri": "https://auth.irha.cz/application/o/knowledge-base-agents/jwks/"
-                      },
-                      "roles": {
-                          "READER": "knowledge-base-loxone.reader",
-                          "EDITOR": "knowledge-base-loxone.editor"
-                      }
                   }
               }
           ],

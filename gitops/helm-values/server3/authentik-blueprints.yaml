@@ -204,7 +204,6 @@ applications:
   #     `knowledge-base-mcp-clients` below; its token's `aud` names this application in the
   #     environment (knowledge-base-<id>-server1-production) and `roles` carries
   #     knowledge-base-<id>.<level>. The MCP server's `mcpServers[].auth` checks both.
-  #     Unattended agents in CI use `knowledge-base-agents` instead, on /kb/<id>-agents.
   #   - REST: tokens from `postman` (a person) or `knowledge-base-mcp` (the MCP server itself)
   #     are addressed to knowledge-base-api; they list this application in `accesses` only so
   #     their `roles` claim carries knowledge-base-<id>.<level>, which knowledge-base-api maps
@@ -219,9 +218,8 @@ applications:
   # chat model, so it is its own rung. Neither knowledge-base-api nor the MCP server has a
   # hierarchy in code; the ladder is what puts the lower roles in the token.
   #
-  # Members are added in the UI, like every other role group. Two service accounts are the
-  # exception, each from its own `accesses` below: the MCP server's (`editor`, on
-  # knowledge-base-mcp) and the CI agents' (`reader`, on knowledge-base-agents).
+  # Members are added in the UI, like every other role group. The MCP server's service
+  # account is the exception: it gets `editor` from its own `accesses` on knowledge-base-mcp.
   - name: knowledge-base-development
     title: Knowledge Base (development)
     host: mcp.irha.cz
@@ -356,6 +354,10 @@ applications:
     # refresh token every 30-minute access token expiry is a reconnect prompt. Needs the MCP
     # server to advertise `offline_access` in its scopes (homelab-apps), or clients never ask for it.
     refreshToken: true
+    # For `claude-ci`, the service account of the agents that run in CI: nobody is there to log
+    # in, so it gets its token with an app password. Same client, so same issuer, and it uses the
+    # same MCP endpoints as people. docs/identity.md § The CI user `claude-ci`.
+    clientCredentials: true
     # Matched strictly, port included.
     redirectUris:
       # Claude Code. It picks a random loopback port unless pinned (--callback-port 33418).
@@ -752,28 +754,4 @@ applications:
     environments:
       - { cluster: server1, stage: production }
       - { stage: local }
-
-  - name: knowledge-base-agents
-    title: Knowledge Base agents (CI)
-    kind: device
-    # Agents that run unattended in CI and read the knowledge bases through the MCP server.
-    # Nobody is there to log in, so they cannot use `knowledge-base-mcp-clients`, and they do
-    # not share `knowledge-base-mcp`: that one is the server's own login and may write.
-    #
-    # reader is the whole grant. These agents read text that strangers can post, so what they
-    # may do here has to stay harmless when one is tricked.
-    #
-    # This client has an issuer of its own, and an MCP endpoint trusts exactly one, so it is
-    # accepted on its own endpoints only (/development-agents and /loxone-agents in
-    # helm-values/server1/apps/knowledge-base-mcp/values-production.yaml). A knowledge base
-    # these agents may read is one access here plus one endpoint there. No access to
-    # knowledge-base-api: its audience is not in this client's tokens, so the API refuses them.
-    #
-    # Production only: a laptop has a person who can log in. Token validity is the chart
-    # default, minutes=10; an agent run outlives it and asks for a new token.
-    accesses:
-      - { app: knowledge-base-development, role: reader }
-      - { app: knowledge-base-loxone, role: reader }
-    environments:
-      - { cluster: server1, stage: production }
 
