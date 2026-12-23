@@ -204,6 +204,7 @@ applications:
   #     `knowledge-base-mcp-clients` below; its token's `aud` names this application in the
   #     environment (knowledge-base-<id>-server1-production) and `roles` carries
   #     knowledge-base-<id>.<level>. The MCP server's `mcpServers[].auth` checks both.
+  #     Unattended agents in CI use `knowledge-base-agents` instead, on /kb/<id>-agents.
   #   - REST: tokens from `postman` (a person) or `knowledge-base-mcp` (the MCP server itself)
   #     are addressed to knowledge-base-api; they list this application in `accesses` only so
   #     their `roles` claim carries knowledge-base-<id>.<level>, which knowledge-base-api maps
@@ -218,8 +219,9 @@ applications:
   # chat model, so it is its own rung. Neither knowledge-base-api nor the MCP server has a
   # hierarchy in code; the ladder is what puts the lower roles in the token.
   #
-  # Members are added in the UI, like every other role group. The MCP server's service
-  # account is the exception: it gets `editor` from its own `accesses` on knowledge-base-mcp.
+  # Members are added in the UI, like every other role group. Two service accounts are the
+  # exception, each from its own `accesses` below: the MCP server's (`editor`, on
+  # knowledge-base-mcp) and the CI agents' (`reader`, on knowledge-base-agents).
   - name: knowledge-base-development
     title: Knowledge Base (development)
     host: mcp.irha.cz
