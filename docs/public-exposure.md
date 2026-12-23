@@ -9,18 +9,6 @@ tags: [public-exposure, networking, traefik, cloudflare]
 How a service in this homelab becomes reachable from the internet, and what must be true before
 it is. This document is the working reference.
 
-## Contents
-
-- What is published today
-- How it works
-- The allow-list is a ConfigMap, not DNS
-- Publishing a new service
-- Prerequisites — all must be true
-- Verification checklist
-- Un-publishing
-- Things that will catch you out
-- Related
-
 ## What is published today
 
 | Name | Cluster | Tunnel | Published |
@@ -130,13 +118,8 @@ that trusts forged headers from anyone and defeats the reputation policy and eve
 once.
 
 **3. Add the hostname block** above the catch-all, commit, push. Stakater Reloader rolls the
-cloudflared pods; cloudflared reads its config only at startup. Values-only changes need a hard
-refresh before ArgoCD notices:
-
-```bash
-kubectl --context admin@server3 -n argocd annotate application cloudflared-<cluster> \
-  argocd.argoproj.io/refresh=hard --overwrite
-```
+cloudflared pods; cloudflared reads its config only at startup. ArgoCD picks up the push
+by itself, within about 10 minutes.
 
 **4. Create the public record.** This is the publishing moment:
 
@@ -185,8 +168,8 @@ record pointing at nothing useful. Do both.
 
 - **You cannot test from home.** Split horizon means the LAN answer wins. Mobile data, wifi off.
 - **cloudflared has no reload.** Config changes reach it by pod restart, supplied by Reloader.
-- **ArgoCD's Synced badge lies on values-only commits.** Hard refresh, then read the rendered
-  container args rather than trusting `helm template`.
+- **`Synced` does not say which commit.** Read `status.operationState.syncResult.revisions` of the
+  Application, then the rendered container args rather than trusting `helm template`.
 - **A client can arrive over IPv6** even though this house has none — Cloudflare's edge is
   dual-stack, and the client address that reaches Authentik may be a v6 one. Nothing in the chain
   may assume IPv4.

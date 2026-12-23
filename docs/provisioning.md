@@ -8,19 +8,6 @@ tags: [provisioning, secrets, openbao, influxdb, mqtt, mongodb, gitops]
 
 This document describes the strategy for provisioning application-level credentials (tokens, users, passwords) for datastores — without any Terraform stage or manual UI clicks.
 
-## Contents
-
-- Problem
-- Solution: PostSync provisioner Jobs (Helm chart)
-- How a Job authenticates to OpenBao
-- InfluxDB2
-- EMQX
-- MongoDB
-- miot-bridge-api
-- qr-manager-api
-- Adding a new consumer app: checklist
-- Troubleshooting
-
 ## Problem
 
 Datastores like InfluxDB2, EMQX, and MongoDB need per-app credentials scoped to a specific purpose (e.g., Telegraf gets a write-only token for the `loxone` bucket). The root admin credential bootstraps the datastore, but connected apps should never use admin credentials.
@@ -145,7 +132,7 @@ outage. Kubernetes auth removes the whole class of problem.
 | OpenBao role `provisioner` on `auth/kubernetes-<cluster>` | `kubernetes_provisioner_roles` in [`iac/clusters/server3/vault-config/main.tf`](../iac/clusters/server3/vault-config/main.tf) → [`modules/vault-config/kubernetes.tf`](../iac/modules/vault-config/kubernetes.tf) |
 
 The `<cluster>-provisioner` **policy** is still created by the CLI, unchanged
-([`docs/iac.md`](iac.md) § 3.e). `read` and `patch` in it are not optional: the Jobs call
+([quickstart.md](quickstart.md)). `read` and `patch` in it are not optional: the Jobs call
 `bao kv get` to decide whether a credential already exists before rotating it, so a
 create/update-only policy authenticates fine and then fails partway through a run.
 
@@ -415,7 +402,7 @@ exits before any datastore call. Work down this list.
    `kubernetes_provisioner_roles` and applying the `vault-config` stage, not a CLI write.
 4. **Is the mount healthy?** `bao read auth/kubernetes-<cluster>/config` —
    `token_reviewer_jwt_set` must be `true`. That reviewer JWT is created by hand
-   (`docs/iac.md` § 3.a) and is not managed by Terraform.
+   ([quickstart.md](quickstart.md)) and is not managed by Terraform.
 
 Reproduce the login by hand without running a Job, from the namespace in question:
 

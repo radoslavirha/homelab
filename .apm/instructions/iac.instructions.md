@@ -11,8 +11,8 @@ applyTo: "iac/**"
   cluster values. **Never put a provider configuration inside a module** — only in cluster instances.
 - After changing a module, validate every instance that calls it, not just the one you are working in:
   `grep -rl 'modules/<module>' iac/clusters` then `terraform validate` in each.
-- State is local files. The `backend "s3"` blocks are commented out and stay that way: MinIO was never
-  deployed and is not the plan.
+- State is local files. A remote backend is still wanted and nothing is built for it; the commented
+  `backend "s3"` blocks stay. MinIO, which they name, was never deployed.
 - Provider pins live in `iac/modules/<module>/versions.tf`. `clusters/server3/apps/main.tf` duplicates
   the helm pin; keep both in step. `modules/vault-config` pins vault `5.11.0` while `modules/apps` stays
   on `~> 4.0` on purpose: separate roots and lock files, and 5.x has the ephemeral KV read.
@@ -49,7 +49,7 @@ applyTo: "iac/**"
   configuration: OIDC login via Authentik, plus Kubernetes auth roles for provisioner Jobs and coding
   agents (roles only, on CLI-made mounts). It runs **last** on a fresh server3, after GitOps
   bootstrap. Nothing that must exist before ArgoCD belongs in it without its own toggle.
-- The older auth config is still hand-made (`docs/iac.md` step 3): ESO's `kubernetes-*` mounts,
+- The older auth config is still hand-made (`docs/quickstart.md`): ESO's `kubernetes-*` mounts,
   `read-secrets`, the provisioner policies, userpass. Bring it under Terraform with `terraform import`,
   **never by recreating a live mount** — a recreated `kubernetes-*` mount breaks every ExternalSecret on
   that cluster.

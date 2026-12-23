@@ -8,29 +8,6 @@ tags: [observability, traefik, argocd, kubernetes]
 
 Central LGTM stack deployed on **server3** only. Collects metrics, logs, and traces from all workloads via a single OpenTelemetry push endpoint. Grafana provides the unified query and dashboard UI.
 
-## Contents
-
-- Architecture overview
-- Components
-- Internal service addresses
-- k8s-monitoring signal flow
-- Prometheus — TSDB only
-- Loki — Monolithic mode
-- Tempo — single-binary mode
-- Grafana datasources and correlations
-- Dashboards
-- Grafana access
-- Traefik integration
-- Sending telemetry from an application
-- Helm values — two-layer structure
-- ArgoCD deployment structure
-- Deploying / bootstrapping
-- Alert routing — where a firing alert goes
-- Failed logins against Authentik
-- ArgoCD and workload alerting
-- Certificate alerting and the renewal path
-- Design decisions
-
 ## Architecture overview
 
 ```mermaid
@@ -654,7 +631,7 @@ Handled end-to-end by the server3 Bootstrap flow — no observability-specific m
 Prerequisites before the `RootObservability` waves sync:
 
 1. Seed Grafana admin secret: `bao kv put secret/server3/grafana admin-user=admin admin-password=<…>` (see [secrets.md](secrets.md)).
-2. Seed shared OTLP bearer token: `bao kv put secret/otel-gateway/auth-token token=$(openssl rand -base64 32 | tr -d '=+/')`. server1/server2 k8s-monitoring reads this path via ESO into the `otel-auth-token` secret; server3 does not need it. Their ESO policies must include a read grant for `secret/otel-gateway/*` (see [iac.md](iac.md) step 3.d).
+2. Seed shared OTLP bearer token: `bao kv put secret/otel-gateway/auth-token token=$(openssl rand -base64 32 | tr -d '=+/')`. server1/server2 k8s-monitoring reads this path via ESO into the `otel-auth-token` secret; server3 does not need it. Their ESO policies must include a read grant for `secret/otel-gateway/*` (see [quickstart.md](quickstart.md)).
 3. Ensure `RootGateway` (wave 2) has finished — Traefik is up so HTTPRoutes bind.
 
 After that, `RootObservability` and `server3/RootObservability` sync automatically in wave 3 via `Bootstrap.yaml`. No standalone applies.

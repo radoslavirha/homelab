@@ -27,7 +27,7 @@
 terraform {
   required_version = ">= 1.11.0"
 
-  # Same chicken-and-egg situation as bootstrap — local state until MinIO is live.
+  # State is a local file. A remote backend is still wanted, nothing is built for it (docs/iac.md).
   # backend "s3" { ... key = "clusters/server3/vault-config/terraform.tfstate" ... }
 }
 
@@ -55,7 +55,7 @@ module "vault_config" {
   ]
 
   # ── Kubernetes auth — provisioner roles ────────────────────────────────────
-  # Keys are auth MOUNT paths created by the CLI (docs/iac.md § 3.c); only the role is managed
+  # Keys are auth MOUNT paths created by the CLI (docs/quickstart.md); only the role is managed
   # here. See modules/vault-config/kubernetes.tf for why the mount and ESO's role are not.
   # Namespaces are where the provisioner chart renders its PostSync Jobs: EMQX and InfluxDB2
   # into `iot`, MongoDB into `mongodb`. server2 and server3 run no provisioner Jobs.

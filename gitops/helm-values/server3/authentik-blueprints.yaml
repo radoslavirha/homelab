@@ -297,7 +297,7 @@ applications:
     kind: client
     # Postman serves nothing, it calls the APIs above. `accesses` names the applications
     # and `environments` the environments; the audience is the intersection -- every one of
-    # those applications that actually runs in each of those environments, 13 entries today.
+    # those applications that actually runs in each of those environments.
     #
     # ONE client for every environment: log in once, call any API anywhere. The `roles`
     # claim is `app.role` and carries no environment, so this token holds the union of

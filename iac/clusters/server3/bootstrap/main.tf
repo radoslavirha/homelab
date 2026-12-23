@@ -2,7 +2,7 @@
 # Provisions the Talos Linux cluster and writes credentials to ../credentials/.
 # Run first before platform or apps.
 #
-# Roles: Platform services — MinIO, OpenBao, ArgoCD hub
+# Roles: Platform services — OpenBao, ArgoCD hub, Authentik, observability
 #
 # Usage:
 #   cd iac/clusters/server3/bootstrap
@@ -11,8 +11,7 @@
 terraform {
   required_version = ">= 1.10.0"
 
-  # State is local until MinIO is bootstrapped on this cluster (chicken-and-egg).
-  # Migration: terraform init -migrate-state after MinIO is running.
+  # State is a local file. A remote backend is still wanted, nothing is built for it (docs/iac.md).
   # backend "s3" {
   #   bucket                      = "terraform-state"
   #   key                         = "clusters/server3/bootstrap/terraform.tfstate"
