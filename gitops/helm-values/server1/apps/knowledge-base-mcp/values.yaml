@@ -62,8 +62,8 @@ services:
     targetPort: 4000
 # https://mcp.irha.cz/kb — apex tier, the name meant to be published (Claude on the web and
 # the phone app reach it through the tunnel). The route is /kb as a whole; the endpoints under
-# it (/development today, later /home, /personal) are the app's own, so a new knowledge base
-# needs no change here. stripPrefix (the chart default) hands the app /development.
+# it (/development, /loxone, and their -agents twins for CI) are the app's own, so a new
+# knowledge base needs no change here. stripPrefix (the chart default) hands the app /development.
 #
 # Every endpoint demands a token (OAuth resource server, Authentik); /health/* is the only open
 # path. The Protected Resource Metadata sits outside /kb by RFC 9728 and has its own route in
