@@ -474,9 +474,9 @@ issued stay valid until they expire (10 minutes).
 
 **Required before:** household stage (`RootHousehold.yaml` applied / first sync of the Mealie ApplicationSet)
 
-One key, read by two workloads: the PostgreSQL StatefulSet sets `POSTGRES_PASSWORD` from it on
-first init, and Mealie presents the same value. ESO syncs it at sync-wave 0, before either pod
-starts; an empty path fails the ExternalSecret and the sync stops there rather than crashlooping.
+Two keys. `postgres-password` is read by two workloads: the PostgreSQL StatefulSet sets
+`POSTGRES_PASSWORD` from it on first init, and Mealie presents the same value. ESO syncs it at
+sync-wave 0, before either pod starts; an empty path fails the ExternalSecret and the sync stops there rather than crashlooping.
 
 ```bash
 # postgres-password: strong password (20+ chars), no shell-special characters needed —

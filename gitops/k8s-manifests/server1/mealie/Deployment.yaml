@@ -8,10 +8,9 @@
 # pattern for gitops/k8s-manifests/ in renovate.json5 — that manager ships no
 # default patterns, so removing the pattern makes this line silently invisible.
 #
-# ── Trial status ────────────────────────────────────────────────────────────
-# LAN only, local
-# accounts; Authentik OIDC needs a confidential client and the blueprints matrix
-# renders public+PKCE `api` clients, so it is deliberately a follow-up.
+# ── Access ──────────────────────────────────────────────────────────────────
+# LAN only. Authentik is the only login: local logins are off, see
+# ALLOW_PASSWORD_LOGIN below and docs/identity.md, "Mealie".
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -131,8 +130,8 @@ spec:
             # OIDC_FEATURE property requires CLIENT_ID, CLIENT_SECRET,
             # CONFIGURATION_URL and USER_CLAIM to be non-None and otherwise
             # reports "Missing required values for [...]" and disables itself —
-            # so a missing secret degrades to local logins rather than breaking
-            # the pod. /api/app/about shows which state it is in.
+            # so a missing secret does not break the pod, but with local logins
+            # off nobody can log in. /api/app/about shows which state it is in.
             - name: OIDC_AUTH_ENABLED
               value: "true"
             - name: OIDC_PROVIDER_NAME
@@ -261,9 +260,10 @@ spec:
             # the ordering work: the blueprint creates the provider, Authentik
             # generates the secret, a human copies it into OpenBao, and ESO
             # materialises this Secret — until then the container starts without
-            # it. Reloader (annotation on this Deployment) restarts the pod when
-            # the Secret appears or changes, which is the only reason an envFrom
-            # value can be picked up at all: env is read once at boot.
+            # it. Env is read once at boot, so the pod needs a restart to pick the
+            # value up. Reloader (annotation on this Deployment) does that when the
+            # Secret changes, but NOT when it first appears: restart by hand then
+            # (docs/secrets.md, "The first arrival of a Secret").
             - secretRef:
                 name: mealie-oidc
                 optional: true
