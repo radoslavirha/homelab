@@ -395,7 +395,7 @@ One config on the **collection**, and one Postman environment per homelab enviro
    that is not in git, deliberately.
 
 2. **Create a Postman environment per homelab environment** you will call, each with one variable `baseUrl`, the API host:
-   `https://apps.sandbox.server1.homelab.irha.cz` for server1's sandbox. The client id does **not** vary: there is one
+   `https://api.sandbox.server1.homelab.irha.cz` for server1's sandbox. The client id does **not** vary: there is one
    `postman` client for every environment.
 
 3. **On the collection** (not on individual requests), open *Authorization* and choose **OAuth 2.0**,
@@ -1167,9 +1167,10 @@ catches what `helm unittest` cannot — a model path that does not exist, a fiel
 rejects, and an `!Find` that does not resolve. It runs inside a transaction and rolls back:
 
 ```bash
+export KEY=homelab-hardening.yaml   # or homelab-onboarding.yaml: the one you changed
 helm template ab gitops/helm-charts/authentik-blueprints \
   -f gitops/helm-values/server3/authentik-blueprints.yaml \
-  | yq -r '.data["homelab-hardening.yaml"]' > /tmp/h.yaml
+  | yq -r '.data[strenv(KEY)]' > /tmp/h.yaml
 
 kubectl --context admin@server3 -n authentik exec -i deploy/authentik-worker -- sh -c \
   'cat > /tmp/h.yaml && ak shell -c "
