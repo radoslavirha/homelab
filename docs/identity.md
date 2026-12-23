@@ -1040,7 +1040,8 @@ read -rs "P?app password: " && curl -s https://auth.irha.cz/application/o/token/
 ```
 
 Want `iss` of `knowledge-base-mcp-clients`, both `knowledge-base-<id>-server1-production` in `aud`, and
-exactly the two `.reader` roles.
+exactly three roles: the two `.reader` roles and the client's gate role, `knowledge-base-mcp-clients.user`,
+which opens nothing.
 
 ## The E2E test user
 
