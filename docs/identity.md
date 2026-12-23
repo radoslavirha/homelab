@@ -200,11 +200,11 @@ grant. "Remove their access" means removing the *lowest* membership they hold, n
 
 | | `api` (default) | `client` | `device` | `proxy` |
 |---|---|---|---|---|
-| Who drives it | a human's browser | a human | a machine | a human's browser |
+| Who drives it | a human's browser | a human; with `clientCredentials` also a service account | a machine | a human's browser |
 | Authentik `client_type` | public — or confidential with `confidential: true` | public | **confidential** | confidential — **Authentik's choice, not ours** |
 | Grants | code + refresh | code; opt-in: refresh, client_credentials | **client_credentials** | code + client_credentials + password, **all forced by Authentik** |
 | Redirect URIs | derived from the host | `redirectUris` | **none** | **derived by Authentik** from `external_host` |
-| Roles claim from | its own groups | the human's groups at the target | **the role named in `accesses`** | **nothing — no token ever reaches the app** |
+| Roles claim from | its own groups | the user's groups at the target | **the role named in `accesses`** | **nothing — no token ever reaches the app** |
 | Environments | one Application each | **one client, spanning all** | **one client, spanning all** | one Application each |
 
 The difference between `client` and `device` is *whose* groups fill the roles claim. A `client`
@@ -1024,8 +1024,9 @@ user of its own, used only where no public text is read.
 - [ ] Add it to the three groups above, nothing else.
 ```
 
-To rotate: create a second app password for the user, hand it to CI, then delete the old one. To
-revoke: delete the app password or disable the user. A token already issued stays valid until it
+To rotate: create a second app password for the user, **with an expiry date you set yourself**, hand it to
+CI, then delete the old one. The 360 days come from the service account form only; a token made elsewhere
+gets Authentik's default token duration, which is one day unless changed. To revoke: delete the app password or disable the user. A token already issued stays valid until it
 expires.
 
 ### Verifying
