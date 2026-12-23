@@ -46,16 +46,23 @@ Blueprint change:
 
 **1. Edit the matrix.** An entry has `name`, `title`, `hostPrefix` or `host`, optional `basePath`,
 `roles`, and one `environments` entry per cluster + environment (`{ cluster: server1, stage: sandbox }`,
-plus `{ stage: local }` for a developer machine). Worked example: `docs/identity.md` § Adding an
-application. Roles are a ladder, most-privileged first:
+plus `{ stage: local }` for a developer machine). Roles are a ladder, most-privileged first:
 
 ```yaml
-roles:
-  - name: admin
-    inherits: editor
-  - name: editor
-    inherits: reader
-  - name: reader
+  - name: my-app
+    title: My App
+    hostPrefix: apps
+    basePath: /my-app          # omit if served at the host root
+    roles:
+      - name: admin
+        inherits: editor
+      - name: editor
+        inherits: reader
+      - name: reader
+    environments:
+      - { cluster: server1, stage: sandbox }
+      - { cluster: server1, stage: production }
+      - { stage: local }       # localPort: 5173 by default
 ```
 
 A bare string (`- reader`) is a role with no parent. **No application may match accounts by email** —
@@ -73,7 +80,7 @@ On a failure, read the `fail` message, fix the matrix, render again. Do not push
 
 **3. Dry-run hardening or onboarding.** `helm unittest` cannot see a bad model path, a rejected field
 or an unresolved `!Find`. If the change touches `hardening` or `onboarding`, run the importer dry-run in
-`docs/identity.md` § The login surface (subsection "After every Authentik upgrade") and require
+`docs/identity.md` § The login surface (subsection "Before changing the hardening or onboarding blueprint") and require
 `VALID: True` with no warnings. Two lines decide whether anyone can log in at all: the order-15 deny
 stage must keep ≥ 1 policy bound, and the MFA chooser must not be empty.
 
@@ -154,8 +161,30 @@ Proxy extras:
 - [ ] Per UI: a second route rule sending /outpost.goauthentik.io/ to the outpost
 ```
 
-Without the last rule the login callback is forward-authed too and the login never completes.
-Verification commands: `docs/identity.md` § Proxies — UIs with no login of their own.
+Once per cluster, in `gitops/k8s-manifests/<cluster>/traefik/`:
+
+| Object | Why |
+|--------|-----|
+| `Deployment.authentik-outpost.yaml` | what Traefik asks about every request. Its image tag equals Authentik's `targetRevision`: **bump them together** |
+| `ExternalSecret.authentik-outpost.yaml` | the API token Authentik mints with the outpost, copied by hand into `secret/<cluster>/authentik-outpost` |
+| `Service.authentik-outpost.yaml` | called by the Middlewares and by the callback rules |
+| `ReferenceGrant.authentik-outpost.yaml` | lets HTTPRoutes of other namespaces reach that Service for the callback. **One `from` entry per guarded namespace**: a UI in a new namespace needs its own |
+
+Per UI, in the UI's own namespace:
+
+| Object | Why |
+|--------|-----|
+| `Middleware.authentik.yaml` | the forwardAuth call. An HTTPRoute `ExtensionRef` is a local reference, so each namespace has its copy, one sync-wave before the route |
+| the `ExtensionRef` filter | on the rule that serves the UI |
+| a second HTTPRoute rule | `/outpost.goauthentik.io/` straight to the outpost, **without** the filter. Otherwise the login callback is forward-authed too and the login never completes |
+
+**The Traefik dashboard is the exception.** The Traefik chart renders its route as an IngressRoute, so the Middleware is
+attached through `ingressRoute.dashboard.middlewares` in `gitops/helm-values/<cluster>/traefik.yaml`. The callback has an
+HTTPRoute of its own, `gitops/k8s-manifests/<cluster>/traefik/HTTPRoute.authentik-outpost.yaml`, because the chart's
+`matchRule` covers only `/dashboard` and `/api`. Both sit beside the outpost, so no ReferenceGrant is involved.
+
+Why these UIs are guarded, how an expired session looks, and the verification commands:
+`docs/identity.md` § Proxies — UIs with no login of their own.
 
 ## Remove — two commits
 
