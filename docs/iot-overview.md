@@ -37,9 +37,9 @@ Loxone is the only physical IoT controller. It talks to MiOT Bridge over MQTT (a
 
 ### Pod security posture
 
-The three API pods (`qr-manager-api`, `miot-bridge-api`, `interactive-map-feeder-api`) run
-**non-root and enforced**: `runAsNonRoot: true` with the numeric UID 1000 their images
-declare, all capabilities dropped, no privilege escalation, `RuntimeDefault` seccomp and a
+The backend pods (`qr-manager-api`, `miot-bridge-api`, `interactive-map-feeder-api`,
+`knowledge-base-api`, `knowledge-base-mcp`) run **non-root and enforced**: `runAsNonRoot: true`
+with the numeric UID 65532 their images declare, all capabilities dropped, no privilege escalation, `RuntimeDefault` seccomp and a
 **read-only root filesystem**. Set in `gitops/helm-values/server1/apps/<app>/values.yaml`; the chart
 keys are `podSecurityContext` / `containerSecurityContext`, covered by
 `gitops/helm-charts/app/tests/deployment_test.yaml`.
