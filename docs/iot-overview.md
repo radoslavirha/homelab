@@ -44,11 +44,9 @@ declare, all capabilities dropped, no privilege escalation, `RuntimeDefault` sec
 keys are `podSecurityContext` / `containerSecurityContext`, covered by
 `gitops/helm-charts/app/tests/deployment_test.yaml`.
 
-Two things this couples to, worth knowing before changing either:
-
-- **The nginx UI pods (`qr-manager-ui`, `homelab-dashboard-ui`) still start as root.** They
-  need `nginxinc/nginx-unprivileged` (port 8080, Service `targetPort` change) before the
-  same block can apply to them.
+The nginx UI pods (`qr-manager-ui`, `knowledge-base-ui`, `homelab-dashboard-ui`) run non-root
+with the same restrictions, as UID 101 on port 8080. Only their root filesystem stays writable:
+nginx writes its config there at start.
 
 ---
 
