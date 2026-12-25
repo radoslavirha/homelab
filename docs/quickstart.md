@@ -378,8 +378,11 @@ server1 and server2 are in the ApplicationSets already. For a new cluster add an
 A cluster with the platform and nothing else is in all of `infra/`, `observability/` and `dashboards/` under
 `gitops/argocd-manifests/apps/`, and in `gateway/ExternalDNS.yaml` and `gateway/Traefik.yaml`. Add it to
 `gateway/Cloudflared.yaml` only if it publishes a name to the internet: that needs a tunnel and
-`secret/<cluster>/cloudflared` ([public-exposure.md](public-exposure.md)). Every other ApplicationSet is for a workload
-that runs on one cluster.
+`secret/<cluster>/cloudflared` ([public-exposure.md](public-exposure.md)). Such a cluster also gets the isolation of new
+namespaces: an element with `set: clusterwide` and `namespace: kube-system` in `network-policies/NetworkPolicies.yaml`,
+and a policy file of its own ([network-egress.md](network-egress.md#every-other-namespace-the-default)). Its list names
+the namespaces the cluster has by then, and the rule for the identity provider is server1's, because `auth.irha.cz` is
+another node. Every other ApplicationSet is for a workload that runs on one cluster.
 
 Commit and push. ArgoCD creates one Application per ApplicationSet; no Root App is applied again.
 

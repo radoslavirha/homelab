@@ -65,4 +65,7 @@ spec:
       # egress to another node is SNAT'd to this address. So does knowledge-base-api
       # (embeddings), from `production`, where default-deny plus
       # NetworkPolicy.egress-lan-ollama.yaml admit that one app and no other pod.
+      # This list admits Mealie, its own cluster does not: the default for its namespace
+      # closes the LAN. To use Ollama there, first add a rule to
+      # server1/mealie/CiliumNetworkPolicy.mealie.yaml.
       - 192.168.1.200/32
