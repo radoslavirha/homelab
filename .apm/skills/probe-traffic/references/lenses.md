@@ -174,7 +174,8 @@ kubectl --context admin@server1 -n kube-system exec ds/cilium -c cilium-agent --
 ```
 
 Default-deny is live in `production` and `sandbox` on server1; the policies are
-`gitops/k8s-manifests/server1/network-policies/<environment>/`. A policy that selects a pod
+`gitops/k8s-manifests/server1/network-policies/<environment>/`. Every new namespace on server1 and server3 is
+isolated too, by `network-policies/clusterwide/`. A policy that selects a pod
 switches that pod's direction to deny-by-default, so the set behaves as one unit — applying part of
 it denies DNS. This skill never applies any of it; changes go through the `network-egress` skill.
 

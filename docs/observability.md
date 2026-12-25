@@ -393,12 +393,12 @@ Afterwards, confirm you actually closed it again, and that nothing was left swit
 # want: messageId auth.unauthorized
 curl -s -u nosuchuser:wrongpassword https://grafana.irha.cz/api/org
 
-# want: only the two network-policies apps, which are deliberately manual
+# want: only the network-policies apps, which are deliberately manual
 kubectl --context admin@server3 -n argocd get applications \
   -o custom-columns='NAME:.metadata.name,AUTOMATED:.spec.syncPolicy.automated' --no-headers | grep '<none>'
 ```
 
-`network-policies-server1-production` and `-sandbox` are **expected** in that output — they run manual on purpose ([NetworkPolicies.yaml](../gitops/argocd-manifests/apps/network-policies/NetworkPolicies.yaml)), for the same reason this runbook exists: `selfHeal` would undo the emergency rollback the next time ArgoCD reconciled. Anything *else* listed still has automation off and you left it that way.
+The `network-policies-*` Applications are **expected** in that output — they run manual on purpose ([NetworkPolicies.yaml](../gitops/argocd-manifests/apps/network-policies/NetworkPolicies.yaml)), for the same reason this runbook exists: `selfHeal` would undo the emergency rollback the next time ArgoCD reconciled. Anything *else* listed still has automation off and you left it that way.
 
 #### What of this is tested
 

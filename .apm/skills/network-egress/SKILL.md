@@ -1,6 +1,6 @@
 ---
 name: network-egress
-description: "Change what app pods in production/sandbox are allowed to reach on the network. Use when: an app gained a dependency the default-deny policy does not permit (a non-80/443 port, a LAN host, a new in-cluster service, a new inbound port), a call times out in-cluster but works locally, or Hubble shows Policy denied DROPPED. Also use when adding an app to those namespaces."
+description: "Change what pods are allowed to reach on the network: the app pods in production/sandbox, and any app in a new namespace. Use when: an app gained a dependency the default-deny policy does not permit (a non-80/443 port, a LAN host, a new in-cluster service, a new inbound port), a call times out in-cluster but works locally, or Hubble shows Policy denied DROPPED. Also use when adding an app to production/sandbox, or a third-party app with a namespace of its own on server1 or server3, whose pods cannot even reach their own database without a policy."
 argument-hint: "What needs to reach what, e.g. 'qr-manager-api needs redis.iot:6379' or 'interactive-map-feeder needs an API on 8443'"
 ---
 
@@ -8,6 +8,10 @@ argument-hint: "What needs to reach what, e.g. 'qr-manager-api needs redis.iot:6
 
 `production` and `sandbox` on server1 are default-deny. This skill changes the
 allowlist without turning a config edit into an outage.
+
+Every other namespace that is not on a list of older ones is isolated by a clusterwide default, on server1
+and server3. For an app there, go to [An app with a namespace of its own](#an-app-with-a-namespace-of-its-own); the
+rest of this page is about `production` and `sandbox`.
 
 Reference for what is allowed today: `docs/network-egress.md`.
 Policies: `gitops/k8s-manifests/server1/network-policies/<environment>/`.
@@ -23,8 +27,7 @@ Policies: `gitops/k8s-manifests/server1/network-policies/<environment>/`.
 
 **1. Both environments get the same rule.** A rule written for what one environment happens to do
 today is how the other ends up missing it, so `sandbox` and `production` change together. If a
-second cluster ever runs apps again, its `network-policies/` must be a byte-identical copy of
-server1's.
+second cluster ever runs these two namespaces, its sets must be byte-identical copies of server1's.
 
 The one exception is an app deployed to one environment only (its ApplicationSet lists only
 `production`, e.g. `knowledge-base-api`): its own files — `podSelector` on that app — live in that
@@ -177,6 +180,46 @@ For end-to-end proof that a path works rather than merely being permitted, use t
 **`probe-traffic`** skill — V3 (in-pod) is the correct vantage for egress, because it inherits
 the app pod's Cilium identity.
 
+## An app with a namespace of its own
+
+The default lets a new app be opened, log users in and call the internet on 80 and 443. It reaches no other pod,
+its own database included, and nothing on the LAN. What it needs beyond that goes into **one file in the
+app's own folder**, `gitops/k8s-manifests/<cluster>/<app>/CiliumNetworkPolicy.<app>.yaml`:
+
+```yaml
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: <app>
+  namespace: <namespace>
+spec:
+  endpointSelector: {}
+  # Only adds to the clusterwide default, and switches on no deny of its own.
+  enableDefaultDeny:
+    ingress: false
+    egress: false
+  ingress:
+    - fromEndpoints:
+        - {}          # the pods of this namespace
+  egress:
+    - toEndpoints:
+        - {}
+```
+
+- **`enableDefaultDeny: false` for both directions, always.** Without it the file switches on a deny itself, and
+  the app is down when this file arrives before the default.
+- **The other side** needs an ingress rule only when a policy already selects its pods for ingress: another isolated
+  namespace, `production`, `sandbox`, or a chart that brings a policy of its own. `kubectl get netpol,cnp -n <ns>` shows it.
+- An address rule never matches the node of the same cluster. Use the entity `host` with a port, and remember that
+  443 on the node is all of its Traefik.
+- The file is part of the app, so it deploys with the app and not by hand. Test it as in step 6: restart, then
+  want no drops for that namespace.
+- **Never add the namespace to the list** in `network-policies/clusterwide/`. That gives up the isolation to open one path.
+
+**Changing the default itself, or taking an older namespace off the list:** record for a day what the pods of that
+namespace connect to (`hubble observe --namespace <ns> --follow`), write its file, and only then change the list. It
+is manual-sync: steps 4 to 6, with `network-policies-<cluster>-clusterwide`.
+
 ## Rollback
 
 **Ask the operator first** — it is a `kubectl delete`, and AGENTS.md puts every delete behind a
@@ -188,6 +231,12 @@ kubectl --context admin@server1 -n <environment> delete networkpolicy default-de
 
 For full un-restriction also delete `allow-dns-egress` — `podSelector: {}` makes it, not
 `default-deny`, the file that actually arms egress enforcement.
+
+For the clusterwide default, which frees every namespace that is not on the list:
+
+```bash
+kubectl --context admin@<cluster> delete ciliumclusterwidenetworkpolicy namespace-default
+```
 
 The rollback holds because the Application is manual-sync; the next sync re-creates whatever git
 says. So the way back is a fixed commit followed by steps 4–6, not re-applying the old state by hand.

@@ -184,6 +184,9 @@ kubectl --context admin@server3 get applications -n argocd -o json \
 argocd app sync <name>   # with the port-forward flags above, until argocd.server3.homelab.irha.cz works
 ```
 
+The `network-policies-*` Applications never sync by themselves, so a new cluster has no isolation until you sync
+each of them once, after the apps run ([network-egress.md](network-egress.md)).
+
 ### Step 7 — OpenBao configuration (after Authentik is up)
 
 The `vault-config` stage adds the OIDC login through Authentik and the roles of the provisioner Jobs. **It cannot run

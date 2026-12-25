@@ -1,0 +1,97 @@
+# The default for every namespace that is not on the list below: a new app starts
+# isolated, without anyone having to think of it.
+#
+#   In    from the node: Traefik (hostNetwork) and the kubelet
+#   Out   DNS, the identity provider, the internet on 80 and 443
+#
+# So a new app can be opened, can log users in and can call an API. It reaches no
+# other app, no database and nothing on the LAN until a policy in its own folder
+# says so: skill `network-egress`.
+#
+# ── The list ─────────────────────────────────────────────────────────────────
+# The namespaces older than this policy. `production` and `sandbox` have stricter
+# policies of their own, `home-assistant` is there to talk to devices on the LAN.
+# Taking a name off the list is how an older namespace gets this default. Do not add
+# a new namespace: give the app a policy for what it needs.
+#
+# ── Exists, next to NotIn ────────────────────────────────────────────────────
+# NotIn alone also matches what has no namespace at all: Cilium's own health and
+# ingress endpoints. Exists leaves this policy with pods only.
+#
+# ── No sync by itself ────────────────────────────────────────────────────────
+# Manual sync, like every set here. Emergency brake, without a pod restart:
+#   kubectl --context admin@server1 delete ciliumclusterwidenetworkpolicy namespace-default
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: namespace-default
+spec:
+  endpointSelector:
+    matchExpressions:
+      - key: k8s:io.kubernetes.pod.namespace
+        operator: Exists
+      - key: k8s:io.kubernetes.pod.namespace
+        operator: NotIn
+        values:
+          - cert-manager
+          - cilium-secrets
+          - cloudflared
+          - cnpg-system
+          - default
+          - external-dns
+          - external-secrets
+          - headlamp
+          - home-assistant
+          - iot
+          - kube-node-lease
+          - kube-public
+          - kube-system
+          - longhorn-system
+          - mealie
+          - mongodb
+          - monitoring
+          - open-webui
+          - postgres
+          - production
+          - reloader
+          - sandbox
+          - telegraf
+          - traefik
+  ingress:
+    # An entity and not an address: Cilium does not match the node by CIDR here
+    # (`policyCIDRMatchMode` is unset). Single node, so no `remote-node`.
+    - fromEntities:
+        - host
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    # auth.irha.cz resolves to server3's Traefik on the LAN, not to a public address.
+    # What else answers there: production/NetworkPolicy.egress-idp.yaml.
+    - toCIDR:
+        - 192.168.1.202/32
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    # The internet: everything but the private ranges, which hold the LAN, the node,
+    # the pods and the services.
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
+      toPorts:
+        - ports:
+            - port: "80"
+              protocol: TCP
+            - port: "443"
+              protocol: TCP

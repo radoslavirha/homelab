@@ -42,7 +42,9 @@ applyTo: "gitops/argocd-manifests/**,gitops/k8s-manifests/**,gitops/helm-values/
 - Mealie's and Open WebUI's `ExternalSecret.oidc.yaml` read an Authentik client secret copied into
   OpenBao by hand once. Open WebUI's sits at sync-wave 200 so a missing key cannot block the app.
 - Open WebUI's Postgres image is pgvector on Debian: `fsGroup: 999`, not an Alpine value.
-- The namespaces of Mealie, Open WebUI and Home Assistant are outside the default-deny set; no NetworkPolicy work.
+- A new namespace on server1 or server3 is isolated from its first pod on: no other pod, no LAN. What the app needs
+  beyond that is a `CiliumNetworkPolicy` in its folder, see the `network-egress` skill. Open WebUI and Home Assistant are
+  older and exempt.
 - **Ollama has no authentication.** Its only gate is `Middleware.ipallowlist.yaml`, which admits
   server1's node address alone. Never widen it.
 - Grafana alerting (`server3/grafana/`): `alerting-notifications` holds the ONE contact point and the

@@ -1,4 +1,4 @@
-# RootNetworkPolicies — App-of-Apps for default-deny network policy.
+# RootNetworkPolicies — App-of-Apps for network policy.
 # Discovers ApplicationSets in gitops/argocd-manifests/apps/network-policies/.
 #
 # Sync wave 5 — last. The policies select workloads by pod label, so every
