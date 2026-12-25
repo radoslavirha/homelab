@@ -34,8 +34,10 @@
   prConcurrentLimit: 6,
   prHourlyLimit: 0,
   rebaseWhen: "conflicted",
-  dependencyDashboard: true,
-  dependencyDashboardTitle: "Dependency Dashboard — homelab",
+  dependencyDashboard: {
+    enabled: true,
+    title: "Dependency Dashboard — homelab",
+  },
 
   // Security fixes must not wait for the weekly window.
   // Security findings are surfaced immediately and labelled, but still require a
