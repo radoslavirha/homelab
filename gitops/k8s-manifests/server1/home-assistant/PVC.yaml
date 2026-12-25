@@ -1,0 +1,29 @@
+---
+# Home Assistant's /config: everything set up in the UI (users, integrations,
+# devices, the trust in the reverse proxy) and the recorder's SQLite database.
+# Losing it means setting Home Assistant up again from the first start.
+#
+# A standalone PVC on a Deployment, which is what pins Deployment.yaml to
+# `strategy: Recreate`: ReadWriteOnce, and SQLite has a single writer.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: home-assistant-config
+  namespace: home-assistant
+  labels:
+    app.kubernetes.io/name: home-assistant
+    app.kubernetes.io/component: storage
+    app.kubernetes.io/part-of: home-assistant
+  annotations:
+    # Wave 1: before the Deployment in wave 2 asks for it.
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn
+  resources:
+    requests:
+      # Mostly the recorder's history, which Home Assistant purges by itself.
+      # Longhorn expands online if it turns out to be low.
+      #
+      # NOT backed up by anything: there is no Longhorn backupTarget in this fleet.
+      storage: 10Gi

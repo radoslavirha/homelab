@@ -384,3 +384,5 @@ Commit and push. ArgoCD creates one Application per ApplicationSet; no Root App 
 kubectl --context admin@server3 get applications -n argocd | grep <cluster>
 kubectl --context admin@<cluster> wait --for=condition=Ready clusterSecretStore/openbao --timeout=120s
 ```
+
+server1 only: Home Assistant answers with 400 until somebody does its [first start](identity.md#first-start) by hand.

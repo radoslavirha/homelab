@@ -17,7 +17,7 @@ applyTo: "gitops/argocd-manifests/**,gitops/k8s-manifests/**,gitops/helm-values/
 - Each Root discovers ApplicationSets in `gitops/argocd-manifests/apps/<ArgoCD stage>/`. Each uses a
   list generator with one `{cluster, clusterServer}` element per cluster; the chart version is
   `targetRevision` in the template. server3-only singletons live in `gitops/argocd-manifests/server3/apps/`.
-- `household/` (Mealie, Open WebUI on server1; Ollama on server2) is raw manifests with no
+- `household/` (Mealie, Open WebUI, Home Assistant on server1; Ollama on server2) is raw manifests with no
   `targetRevision`: the version is the image tag in the Deployment, which Renovate's `kubernetes`
   manager watches. These are third-party singletons, kept out of the `apps` ArgoCD stage, which is only
   for our own apps rendered by the `app` chart.
@@ -42,7 +42,7 @@ applyTo: "gitops/argocd-manifests/**,gitops/k8s-manifests/**,gitops/helm-values/
 - Mealie's and Open WebUI's `ExternalSecret.oidc.yaml` read an Authentik client secret copied into
   OpenBao by hand once. Open WebUI's sits at sync-wave 200 so a missing key cannot block the app.
 - Open WebUI's Postgres image is pgvector on Debian: `fsGroup: 999`, not an Alpine value.
-- Mealie's and Open WebUI's namespaces are outside the default-deny set; no NetworkPolicy work.
+- The namespaces of Mealie, Open WebUI and Home Assistant are outside the default-deny set; no NetworkPolicy work.
 - **Ollama has no authentication.** Its only gate is `Middleware.ipallowlist.yaml`, which admits
   server1's node address alone. Never widen it.
 - Grafana alerting (`server3/grafana/`): `alerting-notifications` holds the ONE contact point and the

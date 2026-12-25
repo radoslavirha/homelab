@@ -1,0 +1,142 @@
+---
+# Home Assistant — translates device protocols that Loxone does not speak. Loxone
+# stays the place where things are controlled and where automation decides.
+#
+# ── The image tag is the version ────────────────────────────────────────────
+# There is no chart and no `targetRevision` to bump, so the tag below IS the pinned
+# version of this app. Renovate sees it through the `kubernetes` manager pattern in
+# renovate.json5. It does NOT see the version of the login integration
+# (AUTH_OIDC_VERSION): bump that by hand, together with its checksum.
+#
+# ── Access ──────────────────────────────────────────────────────────────────
+# LAN only. Login through Authentik, plus one local owner account as the way in when
+# Authentik is down or an update breaks the integration: docs/identity.md,
+# "Home Assistant".
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: home-assistant
+  namespace: home-assistant
+  labels:
+    app.kubernetes.io/name: home-assistant
+    app.kubernetes.io/component: app
+    app.kubernetes.io/part-of: home-assistant
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    # Restart when the ConfigMap changes: configuration.yaml is mounted with subPath,
+    # which the kubelet never updates in a running pod, and Home Assistant reads it
+    # only at start. Reloader runs in opt-in mode; this annotation is the opt.
+    reloader.stakater.com/auto: "true"
+spec:
+  replicas: 1
+  strategy:
+    # Recreate, not RollingUpdate: /config is a ReadWriteOnce volume with a SQLite
+    # database on it. Two pods at once would either deadlock on the volume or write
+    # to the same database.
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: home-assistant
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: home-assistant
+        app.kubernetes.io/component: app
+        app.kubernetes.io/part-of: home-assistant
+    spec:
+      # Home Assistant writes its state and closes the recorder's database on SIGTERM.
+      # An empty one takes seconds, but the image allows itself 240 s for it
+      # (S6_SERVICES_GRACETIME), and the Kubernetes default would cut that to 30.
+      terminationGracePeriodSeconds: 240
+      # No runAsNonRoot: the image starts its s6 init as root and has no other user.
+      # Not privileged and no hostNetwork either: only device discovery by broadcast
+      # would need the host's network, and devices are added by address.
+      initContainers:
+        # The login integration, unpacked anew at every start, so that the volume never
+        # holds another version than this file. The release zip, not the source archive:
+        # only the zip has the built stylesheet. GitHub unreachable, or a checksum that
+        # does not match: the pod does not start. Home Assistant then installs the
+        # integration's Python dependency from PyPI, also anew in every pod.
+        - name: auth-oidc
+          # The same image as below: it has curl and unzip, and is on the node already.
+          image: ghcr.io/home-assistant/home-assistant:2026.12.3
+          command: ["/bin/sh", "-euc"]
+          args:
+            - |
+              curl -fsSL --retry 5 --retry-all-errors -o /tmp/auth_oidc.zip \
+                "https://github.com/christiaangoossens/hass-oidc-auth/releases/download/v${AUTH_OIDC_VERSION}/hass-oidc-auth.zip"
+              echo "${AUTH_OIDC_SHA256}  /tmp/auth_oidc.zip" | sha256sum -c -
+              target=/config/custom_components/auth_oidc
+              rm -rf "$target"
+              mkdir -p "$target"
+              unzip -q /tmp/auth_oidc.zip -d "$target"
+          env:
+            - name: AUTH_OIDC_VERSION
+              value: "1.4.0"
+            - name: AUTH_OIDC_SHA256
+              value: b0d27b8128ccc9bdca9f0962fd5fa44c5c790c34fa6c01851b73a8ac4b43a0fb
+          volumeMounts:
+            - name: config
+              mountPath: /config
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+      containers:
+        - name: home-assistant
+          image: ghcr.io/home-assistant/home-assistant:2026.12.3
+          ports:
+            - name: http
+              containerPort: 8123
+              protocol: TCP
+          env:
+            - name: TZ
+              value: Europe/Prague
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: configuration
+              mountPath: /config/configuration.yaml
+              subPath: configuration.yaml
+              readOnly: true
+          # /manifest.json is the frontend's web app manifest: it needs no login and
+          # answers before the first account exists. The probes come straight from the
+          # kubelet, without X-Forwarded-For, so they pass whether or not the reverse
+          # proxy is trusted yet.
+          startupProbe:
+            # The first start of a pod installs the integration's Python dependency, and
+            # an update may migrate the recorder's database. 5s x 60 = 5 minutes.
+            httpGet:
+              path: /manifest.json
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /manifest.json
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /manifest.json
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              # No CPU limit: starts and updates are short bursts.
+              memory: 2Gi
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: home-assistant-config
+        - name: configuration
+          configMap:
+            name: home-assistant

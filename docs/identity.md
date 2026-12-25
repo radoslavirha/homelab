@@ -158,8 +158,8 @@ The matrix lists them, with hosts, environments, callbacks and roles:
 [`gitops/helm-values/server3/authentik-blueprints.yaml`](../gitops/helm-values/server3/authentik-blueprints.yaml). What
 it does not show at a glance:
 
-**Two rungs instead of three.** `mealie` and `open-webui` know only "may log in" and "is admin", so a middle rung would be
-a claim nothing reads.
+**Two rungs instead of three.** `mealie`, `open-webui` and `home-assistant` know only "may log in" and "is admin", so a
+middle rung would be a claim nothing reads.
 
 **One gate role instead of a ladder.** On a `client`, `user` says who may hold its token. On a `proxy`, `admin` is access
 to the UI. Neither says anything about roles at an API.
@@ -604,6 +604,50 @@ forever, with ArgoCD green throughout (measured with `ui.enable_login_form`, 202
 `delete from config where key = '<key>'` plus a restart, which makes the next boot re-seed it from env. `oauth.*` keys are
 exempt because `ENABLE_OAUTH_PERSISTENT_CONFIG=false`, which also renders the Admin Panel's OAuth section read-only —
 the honest rendering of a GitOps-managed setting.
+
+## Home Assistant
+
+At `homeassistant.server1.homelab.irha.cz`. Home Assistant has no OIDC support of its own: the custom integration
+[hass-oidc-auth](https://github.com/christiaangoossens/hass-oidc-auth) adds it. Authentik side is the `home-assistant`
+entry in the matrix; the other side is the `auth_oidc` block in
+[`ConfigMap.yaml`](../gitops/k8s-manifests/server1/home-assistant/ConfigMap.yaml). A public client with PKCE, so there is
+no secret to copy.
+
+| Claim | Effect |
+|---|---|
+| `home-assistant.user` | may log in at all |
+| `home-assistant.admin` | becomes a Home Assistant administrator |
+
+**`groups_scope: roles` is required, not optional.** The integration asks for a `groups` scope by default, the `roles`
+claim never arrives, and every login is refused.
+
+**The role counts once, when the first login creates the account.** Moving somebody between `user` and `admin` later
+changes nothing in Home Assistant: change it there too. Removing both roles blocks the next login, not an open session.
+
+**The local owner account stays,** and with it the local login form. It is the way in when Authentik is down or when an
+update of Home Assistant breaks the integration. It is a separate account, not linked to anybody's Authentik login.
+
+### First start
+
+Once per volume. Home Assistant accepts no login, Authentik's included, before a first local account exists, and it
+answers every request through Traefik with 400 until Traefik is trusted. That 400 also keeps the rest of the LAN from
+creating the owner account first.
+
+1. Go around Traefik, and create the owner account at `http://localhost:8123`:
+
+   ```bash
+   kubectl --context admin@server1 -n home-assistant port-forward deploy/home-assistant 8123:8123
+   ```
+
+2. *Settings → System → Network → HTTP server → Reverse proxy*: turn on *Trust X-Forwarded-For*, add the trusted proxy
+   `10.244.0.0/16` (the pod network, where Traefik's requests come from), then *Save and restart*. If the restart drops the
+   port-forward, start it again.
+3. Log in at the real address with the owner account, which proves that the setting is right, and press *Confirm* in the
+   dialog *Confirm new HTTP server configuration*. **Not confirmed within 5 minutes, the setting is taken back.**
+4. Add your user to the group `home-assistant-server1-production-admin` in Authentik, and only then log in through it.
+
+**Never move this setting into `configuration.yaml`.** An `http:` block there is taken over only once, as the same
+5-minute trial, and is ignored for good when nobody confirms it.
 
 ## Headlamp
 
