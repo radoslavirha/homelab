@@ -44,6 +44,10 @@ spec:
         server: '{{clusterServer}}'
         namespace: '{{env}}'
       syncPolicy:
+        # Every app that shares the namespace declares the same label: the last sync wins.
+        managedNamespaceMetadata:
+          labels:
+            pod-security.kubernetes.io/enforce: baseline
         syncOptions:
           - CreateNamespace=true
         automated:

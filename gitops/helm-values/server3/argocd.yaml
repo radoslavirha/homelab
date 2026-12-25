@@ -51,12 +51,11 @@ configs:
         - email
         - roles
       enablePKCEAuthentication: true
-    # Machine account for the Argo CD MCP server (read-only, see rbac below).
+    # Machine account for the Argo CD MCP server (full operational control, see rbac below).
     # `apiKey` grants token generation only — no `login`, so this account cannot
     # sign in to the UI and needs no password in argocd-secret.
     # Mint a token with:  argocd account generate-token --account claude
     accounts.claude: apiKey
-    accounts.copilot: apiKey
     # Restore health assessment for Application CRD so App-of-Apps sync waves
     # wait for each child Application to reach Healthy before the next wave.
     # Removed from ArgoCD core in v1.8 — re-enabled via Lua customization.
@@ -120,13 +119,6 @@ configs:
       p, role:claude, projects, *, *, allow
       p, role:claude, repositories, *, *, allow
       g, claude, role:claude
-      p, role:copilot, applications, *, */*, allow
-      p, role:copilot, applicationsets, *, */*, allow
-      p, role:copilot, logs, *, */*, allow
-      p, role:copilot, clusters, *, *, allow
-      p, role:copilot, projects, *, *, allow
-      p, role:copilot, repositories, *, *, allow
-      g, copilot, role:copilot
       # Authentik SSO. ArgoCD ships only role:admin and role:readonly out of the
       # box — `editor` has no distinct routes anywhere in this repo yet (same
       # reasoning docs/identity.md gives for every other application's unused

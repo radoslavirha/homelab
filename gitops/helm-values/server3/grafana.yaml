@@ -27,9 +27,9 @@ grafana.ini:
   #                        bearer with `api-key.invalid`, i.e. two independent clients.
   #                        This setting unregisters the first one only.
   #
-  # Bearer keeps working: the `claude` and `copilot` service accounts (both Admin) reach
-  # the full API with a token, which is the first thing to reach for in an emergency --
-  # no re-enable needed. The kubectl dance in the runbook is only for UI access.
+  # Bearer keeps working: the `claude` service account (Admin) reaches the full API with
+  # a token, which is the first thing to reach for in an emergency -- no re-enable needed.
+  # The kubectl dance in the runbook is only for UI access.
   #
   # The admin account and the grafana-admin ExternalSecret both stay: the account still
   # owns provisioned objects, and the password is what the break-glass uses once the form

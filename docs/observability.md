@@ -315,7 +315,7 @@ curl -s -u nosuchuser:wrongpassword https://grafana.irha.cz/api/org
 | `"messageId":"auth.unauthorized"` or `"api-key.invalid"` | Correct. No password client is registered — the request fell through to the bearer/API-key client, which cannot accept a username and password at all |
 | `"messageId":"password-auth.failed"` | **Basic auth is still on.** Grafana routed it to the password client and merely rejected the value. A correct password would have worked |
 
-Bearer tokens are a separate client and keep working throughout. The `claude` and `copilot` service accounts are both Admin, so the full API stays reachable with a token — reach for that before the break-glass below.
+Bearer tokens are a separate client and keep working throughout. The `claude` service account is Admin, so the full API stays reachable with a token — reach for that before the break-glass below.
 
 ### Admin credentials
 
@@ -705,7 +705,7 @@ cluster.
 ### Verifying it, and changing channel later
 
 Password auth is gone from the API, so `curl -u admin:…` **401s**. Use a service-account token
-(`claude` and `copilot` are both Admin) or the Grafana MCP:
+(`claude` is Admin) or the Grafana MCP:
 
 ```bash
 GET /api/v1/provisioning/contact-points   # want the `slack-irha-homelab` receiver
