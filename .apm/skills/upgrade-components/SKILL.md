@@ -24,7 +24,8 @@ against **this repo's** values, deploys it the right way, and loops until the cl
 | Component | Pin | Deployed by |
 |-----------|-----|-------------|
 | Helm chart (ArgoCD) | `targetRevision` in `gitops/argocd-manifests/apps/<ArgoCD stage>/<Name>.yaml` or `.../server3/apps/<ArgoCD stage>/<Name>.yaml` | ArgoCD |
-| Household app (Mealie, Open WebUI, Ollama) | image tag in the Deployment under `gitops/k8s-manifests/<cluster>/<app>/` — no chart | ArgoCD |
+| Household app (Mealie, Open WebUI, Home Assistant, Ollama) | image tag in the Deployment under `gitops/k8s-manifests/<cluster>/<app>/` — no chart. Home Assistant: in both containers | ArgoCD |
+| Home Assistant login integration | `AUTH_OIDC_VERSION` and `AUTH_OIDC_SHA256` in `gitops/k8s-manifests/server1/home-assistant/Deployment.yaml`. **Renovate does not see it:** check that its release supports the new Home Assistant with every Home Assistant bump | ArgoCD |
 | Provisioner image | `gitops/helm-charts/provisioner/values.yaml` → `image.digest` (a chart value, not Terraform) | ArgoCD |
 | Talos Linux | `iac/clusters/<cluster>/bootstrap/main.tf` → `talos_version` | **nothing** — `talosctl upgrade` |
 | Kubernetes | `iac/clusters/<cluster>/bootstrap/main.tf` → `kubernetes_version` | `terraform apply`, then verify |

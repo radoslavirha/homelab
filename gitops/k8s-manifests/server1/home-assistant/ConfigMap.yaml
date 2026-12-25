@@ -1,0 +1,44 @@
+---
+# Home Assistant's configuration.yaml. The init container in Deployment.yaml copies it
+# to the volume in every new pod, over whatever is there. Only what the UI cannot set
+# belongs here; everything set in the UI lives on the volume.
+#
+# ── There is deliberately no `http:` block ──────────────────────────────────
+# Home Assistant takes an `http:` block over only once, as a trial of 5 minutes.
+# Unless an administrator confirms it in the UI by then, it goes back to the
+# defaults and ignores the block for good. The trust in Traefik is therefore set by
+# hand in the UI, once per volume: docs/identity.md, "Home Assistant".
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: home-assistant
+  namespace: home-assistant
+  labels:
+    app.kubernetes.io/name: home-assistant
+    app.kubernetes.io/component: config
+    app.kubernetes.io/part-of: home-assistant
+  annotations:
+    # Wave 0: before the Deployment that reads it.
+    argocd.argoproj.io/sync-wave: "0"
+data:
+  configuration.yaml: |
+    default_config:
+
+    # Login through Authentik: the custom integration that the init container in
+    # Deployment.yaml installs. A public client with PKCE, so there is no secret.
+    auth_oidc:
+      client_id: home-assistant-server1-production
+      # issuer_mode is per_provider on this IdP, so the URL carries the application slug.
+      discovery_url: https://auth.irha.cz/application/o/home-assistant-server1-production/.well-known/openid-configuration
+      display_name: Authentik
+      # The role ladder arrives in the `roles` claim, which needs the `roles` scope.
+      # The integration's defaults are `groups` for both.
+      groups_scope: roles
+      claims:
+        groups: roles
+      # With `user` set, somebody who has neither role is refused. The roles are read
+      # only when a login creates the account: a later change in Authentik does not
+      # change the permissions of an existing Home Assistant user.
+      roles:
+        admin: home-assistant.admin
+        user: home-assistant.user

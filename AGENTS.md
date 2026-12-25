@@ -21,7 +21,7 @@ edit the deployed copies: the next install overwrites them. Do not modify `apm.y
 
 | Cluster | Runs |
 |---------|------|
-| server1 | Every datastore (InfluxDB2, EMQX, MongoDB, the shared CloudNativePG Postgres). Every IoT custom app, in `production` and `sandbox` namespaces under a default-deny NetworkPolicy; knowledge-base-api in `production` only. Mealie, Open WebUI |
+| server1 | Every datastore (InfluxDB2, EMQX, MongoDB, the shared CloudNativePG Postgres). Every IoT custom app, in `production` and `sandbox` namespaces under a default-deny NetworkPolicy; knowledge-base-api in `production` only. Mealie, Open WebUI, Home Assistant |
 | server2 | Ollama — the LLM engine since 2026-09-20. No datastores, no custom apps |
 | server3 | ArgoCD (manages all three clusters), OpenBao, Authentik, the LGTM stack (Prometheus, Grafana, Loki, Tempo), homelab-dashboard-ui |
 
@@ -123,7 +123,7 @@ there is no volume-level restore. Longhorn and Kubernetes have no downgrade path
 
 **Take a dump by hand before anything that cannot be rolled back**, of whatever the change can touch:
 `talosctl etcd snapshot` per cluster, `pg_dump` (Authentik, Mealie, Open WebUI), `mongodump`,
-`influx backup`, `bao operator raft snapshot` (needs OpenBao unsealed, so before, not after).
+`influx backup`, a backup from Home Assistant's UI (download it: it is written to the same volume), `bao operator raft snapshot` (needs OpenBao unsealed, so before, not after).
 
 - MinIO was dropped as a backup destination; do not re-propose it.
 - Prometheus, Loki, Tempo, Grafana and EMQX need no dump: reconstructible telemetry, provisioned from

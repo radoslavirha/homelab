@@ -561,6 +561,24 @@ applications:
     environments:
       - { cluster: server1, stage: production }
 
+  - name: home-assistant
+    title: Home Assistant
+    # Homelab subtree: LAN only, not meant to become public.
+    hostPrefix: homeassistant
+    # The callback of the custom integration auth_oidc, which Home Assistant logs in
+    # through. Registered strictly.
+    redirectPath: /auth/oidc/callback
+    # Public client with PKCE, as the integration's docs recommend: no secret to copy.
+    #
+    # Two rungs: Home Assistant's own levels are administrator and user. `admin`
+    # inherits `user`, and somebody with neither is refused by both sides.
+    roles:
+      - name: admin
+        inherits: user
+      - name: user
+    environments:
+      - { cluster: server1, stage: production }
+
   - name: homelab-dashboard
     title: Homelab Dashboard
     # Explicit host: server3 is the control cluster and does not follow the

@@ -1,0 +1,48 @@
+# home-assistant — ApplicationSet (server1 only)
+# Raw manifests: gitops/k8s-manifests/server1/home-assistant/
+#
+# ── Raw manifests, not a chart, on purpose ──────────────────────────────────
+# Home Assistant publishes no official Helm chart, and this is a single container:
+# a community chart would buy indirection and nothing else. So this ApplicationSet
+# has ONE source, the manifests directory, and the image tag lives in
+# Deployment.yaml rather than in `targetRevision`.
+#
+# Renovate therefore watches the Deployment's image reference, not this file.
+#
+# ── server1 only ────────────────────────────────────────────────────────────
+# One household, one Home Assistant: a second instance would be a second set of
+# devices and users. It sits next to the IoT apps it will work with.
+#
+# ── The first start needs a person ──────────────────────────────────────────
+# Until the owner account exists and the reverse proxy is trusted, every request
+# through Traefik gets a 400. The steps: docs/identity.md, "Home Assistant".
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: home-assistant
+  namespace: argocd
+spec:
+  generators:
+    - list:
+        elements:
+          - cluster: server1
+            clusterServer: https://192.168.1.200:6443
+  template:
+    metadata:
+      name: home-assistant-{{cluster}}
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/radoslavirha/homelab
+        targetRevision: HEAD
+        path: gitops/k8s-manifests/{{cluster}}/home-assistant
+      destination:
+        server: '{{clusterServer}}'
+        namespace: home-assistant
+      syncPolicy:
+        syncOptions:
+          # Nothing else creates the `home-assistant` namespace: it is this app's own.
+          - CreateNamespace=true
+        automated:
+          selfHeal: true
+          prune: true
