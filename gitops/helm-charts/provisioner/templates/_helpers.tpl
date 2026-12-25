@@ -25,6 +25,12 @@ It is a raw manifest: gitops/k8s-manifests/server1/{iot,mongodb}/ServiceAccount.
 restartPolicy: OnFailure
 serviceAccountName: {{ .Values.global.serviceAccountName | default "provisioner" }}
 automountServiceAccountToken: false
+securityContext:
+  # The user comes from the image, which names it as a number (provisioner/Dockerfile). An image
+  # that runs as root does not start here.
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
 volumes:
   - name: {{ include "provisioner.baoLoginVolumeName" . }}
     projected:
@@ -52,6 +58,15 @@ bao-login-token
 - name: {{ include "provisioner.baoLoginVolumeName" . }}
   mountPath: /var/run/secrets/kubernetes.io/serviceaccount
   readOnly: true
+{{- end }}
+
+{{/*
+Security context of every provisioner container. The user is checked in `provisioner.jobSpec`.
+*/}}
+{{- define "provisioner.containerSecurityContext" -}}
+allowPrivilegeEscalation: false
+capabilities:
+  drop: [ALL]
 {{- end }}
 
 {{/*

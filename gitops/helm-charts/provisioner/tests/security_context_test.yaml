@@ -1,0 +1,48 @@
+suite: security context of the provisioner Jobs
+templates:
+  - templates/emqx/job.yaml
+  - templates/influxdb2/job.yaml
+  - templates/mongodb/job.yaml
+set:
+  emqx:
+    host: http://emqx.example
+    credentialsSecret: emqx
+    jobs:
+      my-app:
+        users: []
+  influxdb2:
+    host: http://influxdb2.example
+    org: example
+    adminTokenSecret: influxdb2
+    jobs:
+      my-app:
+        buckets: []
+  mongodb:
+    host: mongodb.example:27017
+    rootPasswordSecret: mongodb
+    jobs:
+      my-app:
+        databases: []
+tests:
+  - it: should refuse an image that runs as root, with the default seccomp profile
+    asserts:
+      - isKind:
+          of: Job
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: should give the container no capabilities and no privilege escalation
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 1
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]

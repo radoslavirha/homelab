@@ -25,7 +25,7 @@ image:
   # renovate: datasource=docker depName=ghcr.io/radoslavirha/homelab-provisioner
   repository: ghcr.io/radoslavirha/homelab-provisioner
   tag: latest
-  digest: sha256:4dc939d508c16dd5995e8041ffe7ebd1edee07f060384ce1e59add4417afb0d7
+  digest: sha256:33ccfb7287ca8f4af4fdf9ddf832a35812d796712a3f77354d53ba815183b1ce
 
 # influxdb2:
 #   host: ""
