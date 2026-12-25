@@ -354,9 +354,15 @@ What the chart does with a `client`:
   its tokens live in Anthropic's cloud or in Claude Code, not in a page's JavaScript, and a 30-minute
   login there meant a reconnect prompt every half hour. It adds the `refresh_token` grant, binds the
   `offline_access` scope mapping and sets `refresh_token_validity` (`refreshTokenValidity`, default
-  `days=30`, rotated on use, so an idle limit). Revocation becomes: disable the user or drop them from
-  the gate group, and the next refresh is refused. The client still has to ask for `offline_access`,
+  `days=30`, rotated on use, so an idle limit). The client still has to ask for `offline_access`,
   which it does only if the MCP server advertises it in its scopes (homelab-apps).
+  **Removing someone from the gate group does not end their access:** Authentik checks the group at
+  login, not on a refresh, so it stops new logins only. To revoke:
+  - everything: disable the user. Authentik deletes their refresh tokens.
+  - the knowledge bases only: remove them from the role groups there too. A refresh collects the roles
+    anew, so the next token carries none and is answered with a `403`.
+
+  Either way the current access token works until it expires, up to 30 minutes.
 - **No machine login, unless `clientCredentials: true`** (kind `client` only), set on
   `knowledge-base-mcp-clients` for [`claude-ci`](#the-ci-user-claude-ci). It adds the
   `client_credentials` grant: a user in the gate group sends their username and an **app password** to
