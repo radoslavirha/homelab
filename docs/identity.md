@@ -627,6 +627,9 @@ changes nothing in Home Assistant: change it there too. Removing both roles bloc
 **The local owner account stays,** and with it the local login form. It is the way in when Authentik is down or when an
 update of Home Assistant breaks the integration. It is a separate account, not linked to anybody's Authentik login.
 
+**After restoring a backup in Home Assistant, restart the pod.** The backup also brings back its own login configuration
+and version of the integration, and only a new pod takes them from git again. ArgoCD shows `Synced` either way.
+
 ### First start
 
 Once per volume. Home Assistant accepts no login, Authentik's included, before a first local account exists, and it
