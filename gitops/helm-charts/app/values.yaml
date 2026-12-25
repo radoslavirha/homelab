@@ -1,5 +1,6 @@
 # One release deploys one application; the release name is the application name
-# (ApplicationSet helm.releaseName). Every key below is top-level. Nothing here is set by default — this block documents the schema.
+# (ApplicationSet helm.releaseName). Every key below is top-level. Commented keys document the schema and
+# have no value; the security contexts are the only defaults set here.
 
 # # replicas is the number of pod replicas. Defaults to 1.
 # replicas: 1
@@ -25,9 +26,10 @@
 #   create: false
 #   name: ""
 #   annotations: {}
-#   # automountServiceAccountToken: false stops the pod receiving an ambient,
-#   # long-lived, full-audience token. Leave it false and use projectedToken
-#   # below, which is explicit, scoped and short-lived.
+#   # automountServiceAccountToken decides whether the pod receives an ambient,
+#   # full-audience token. Defaults to false, also for an app without a
+#   # ServiceAccount of its own. Leave it and use projectedToken below, which is
+#   # explicit, scoped and short-lived.
 #   automountServiceAccountToken: false
 #
 #   # projectedToken mounts a short-lived ServiceAccount token and the cluster
@@ -67,25 +69,31 @@
 #     cpu: 500m
 #     memory: 500Mi
 
-# # podSecurityContext applies to every container in the Pod, initContainers included.
-# # runAsUser must be NUMERIC: kubelet verifies runAsNonRoot against the image's
-# # configured user and cannot map a username to a UID, so an image whose USER is a
-# # name fails closed with CreateContainerConfigError "non-numeric user".
-# podSecurityContext:
-#   runAsNonRoot: true
-#   runAsUser: 1000
-#   runAsGroup: 1000
-#   fsGroup: 1000
-#   seccompProfile:
-#     type: RuntimeDefault
+# podSecurityContext applies to every container in the Pod, initContainers included.
+# An app's values are merged into this default key by key: name only what is added or
+# differs, and set a key to null to remove it.
+# https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+  # The user depends on the image, so the app sets it. runAsUser must be NUMERIC: kubelet
+  # verifies runAsNonRoot against the image's configured user and cannot map a username to
+  # a UID, so an image whose USER is a name fails closed with CreateContainerConfigError
+  # "non-numeric user".
+  # runAsUser: 1000
+  # runAsGroup: 1000
+  # fsGroup: 1000
 
-# # containerSecurityContext applies to the main container only. The config-validator
-# # initContainers set their own, unconditionally, in the template.
-# containerSecurityContext:
-#   allowPrivilegeEscalation: false
-#   readOnlyRootFilesystem: true
-#   capabilities:
-#     drop: [ALL]
+# containerSecurityContext applies to the main container and the migration Job's, merged like
+# podSecurityContext. The config-validator initContainers set their own, unconditionally,
+# in the template.
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: [ALL]
+  # Depends on whether the image writes outside its volumes, so the app sets it.
+  # readOnlyRootFilesystem: true
 
 # labels:
 #   # labels.component is used as the component label and the first hostname label (required).
@@ -218,20 +226,6 @@
 
 # # podAnnotations is a map of extra annotations added to the pod template.
 # podAnnotations: {}
-
-# # podSecurityContext is the pod-level security context applied to all containers.
-# # https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
-# podSecurityContext: {}
-#   # runAsNonRoot: true
-#   # runAsUser: 1000
-#   # fsGroup: 2000
-
-# # containerSecurityContext is the container-level security context.
-# containerSecurityContext: {}
-#   # allowPrivilegeEscalation: false
-#   # readOnlyRootFilesystem: true
-#   # capabilities:
-#   #   drop: [ALL]
 
 # # Probes. All three are omitted when not set. Deliberately NOT defaulted by the chart:
 # # the right path and boot budget differ between the nginx UIs (/healthz) and the Ts.ED

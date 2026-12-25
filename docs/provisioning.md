@@ -76,12 +76,17 @@ influxdb2:
 
 ### Provisioner image
 
-`provisioner/Dockerfile` — `debian:bookworm-slim` base with all tools installed via official package repos:
+`provisioner/Dockerfile` — `debian:bookworm-slim`, named by digest, with these tools:
 
-- `influx` CLI (InfluxData deb repo) — bucket, task, auth operations
+- `influx` CLI (InfluxData archive) — bucket, task, auth operations
 - `bao` CLI (OpenBao GitHub release) — all OpenBao writes (`bao kv put`)
 - `mongosh` (MongoDB deb repo) — database and user operations
 - `curl` + `jq` — EMQX REST API (no remote CLI exists for EMQX)
+
+The two archives are checked against a checksum in the Dockerfile. A version bump without the new checksum fails the build,
+and the build runs only after the merge.
+
+The image runs as UID 65532. A Job script may write to `/tmp` and to its home, and nowhere else.
 
 Built and pushed to `ghcr.io/radoslavirha/homelab-provisioner` via `.github/workflows/provisioner-image.yaml` on any change to `provisioner/Dockerfile`. The workflow publishes **two tags for the same digest**: `latest` and the full commit SHA.
 

@@ -27,6 +27,8 @@ spec:
       labels:
         app: cloudflared
     spec:
+      # Never calls the Kubernetes API.
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532

@@ -42,20 +42,25 @@ persistence:
   size: 5Gi
   storageClass: longhorn
 
-# Sidecar watches ConfigMaps labelled grafana_datasource="1" in all namespaces
+# A Role in Grafana's own namespace instead of a ClusterRole. The sidecars are the only
+# thing in this pod that calls the Kubernetes API, and every ConfigMap they load lives in
+# `monitoring`.
+rbac:
+  namespaced: true
+
+# The sidecars watch labelled ConfigMaps (grafana_datasource, grafana_dashboard,
+# grafana_alert) in Grafana's own namespace only. Do not set `searchNamespace: ALL`: the
+# namespaced Role above does not allow it, and the sidecars would load nothing.
 sidecar:
   # Alert rules are provisioned the same way datasources and dashboards are: a labelled
   # ConfigMap, written into /etc/grafana/provisioning/alerting and reloaded through the
   # admin API. Off by default in the chart.
   alerts:
     enabled: true
-    searchNamespace: ALL
   datasources:
     enabled: true
-    searchNamespace: ALL
   dashboards:
     enabled: true
-    searchNamespace: ALL
     # The sidecar reads this annotation off each ConfigMap and files the dashboard into
     # /tmp/dashboards/<annotation value>/ instead of the flat root.
     folderAnnotation: grafana_folder

@@ -106,7 +106,7 @@ answers about the actual workload.
 POD=$(kubectl --context admin@server1 get pod -n sandbox -l app.kubernetes.io/name=qr-manager-ui -o name | head -1)
 CTR=apps-iot-qr-manager-ui   # the app container name, from `kubectl --context admin@server1 get $POD -n sandbox -o jsonpath='{.spec.containers[*].name}'`
 
-kubectl --context admin@server1 debug -n sandbox $POD \
+kubectl --context admin@server1 debug -n sandbox $POD --profile=baseline \
   --image=ghcr.io/radoslavirha/homelab-provisioner:latest \
   --target=$CTR --container=probe-$(date +%s) -q --attach=false \
   -- bash -c '
@@ -138,12 +138,13 @@ for the pod's remaining life. Removing it means deleting or restarting the pod. 
   recreates. Routine per AGENTS.md, but it is a restart: brief unavailability at `replicas: 1`,
   and the app loses its warm state.
 
-### The PodSecurity warning is expected
+### Keep `--profile=baseline`; the PodSecurity warning is expected
 
-`kubectl debug` emits a `Warning: would violate PodSecurity "restricted:latest"` block. It is a
-**warning, not an enforcement** — the container starts. Do not "fix" it with
-`--profile=restricted`: that sets `runAsNonRoot=true` and the provisioner image runs as root,
-so the probe would refuse to start.
+The app namespaces enforce the PodSecurity level `baseline`. The default debug profile adds the
+capability `SYS_PTRACE`, which that level refuses, so without the flag there is no probe container.
+
+With the flag, `kubectl debug` still emits a `Warning: would violate PodSecurity "restricted:latest"`
+block. That one is a **warning, not an enforcement** — the container starts.
 
 ---
 
@@ -178,7 +179,8 @@ verdicts.
 
 ## What the probe image can do
 
-`ghcr.io/radoslavirha/homelab-provisioner:latest` — debian bookworm-slim. Verified contents:
+`ghcr.io/radoslavirha/homelab-provisioner:latest` — debian bookworm-slim, not root (UID 65532, or the
+app pod's own UID in V3): files go to `/tmp`, and nothing can be installed. Verified contents:
 
 | Tool | Path | Use |
 |---|---|---|

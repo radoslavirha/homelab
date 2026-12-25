@@ -209,6 +209,31 @@ tests:
       - notExists:
           path: spec.template.spec.volumes
 
+  - it: should default the security contexts and keep the ambient token off
+    set:
+      image.repository: ghcr.io/example/my-app
+      labels.component: api
+      labels.partOf: iot
+      ingress.enabled: false
+      rollout.enabled: true
+      rollout.strategy: canary
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+
   - it: should keep vars out of the pod template
     set:
       image.repository: ghcr.io/example/my-app

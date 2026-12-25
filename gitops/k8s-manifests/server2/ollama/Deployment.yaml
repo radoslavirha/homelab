@@ -51,6 +51,8 @@ spec:
         app.kubernetes.io/component: app
         app.kubernetes.io/part-of: ollama
     spec:
+      # Never calls the Kubernetes API.
+      automountServiceAccountToken: false
       containers:
         - name: ollama
           image: ollama/ollama:0.34.2

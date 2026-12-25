@@ -796,8 +796,54 @@ tests:
           path: spec.template.spec.containers[0].securityContext.capabilities.drop
           content: ALL
 
-  # Guards the `with` guards: an app that asks for neither must not inherit one.
-  - it: should omit both security contexts when unset
+  # The defaults must not name a user or a read-only root: both depend on the app's image.
+  - it: should default both security contexts to not root, no privileges
+    set:
+      image.repository: ghcr.io/example/my-app
+      labels.component: api
+      labels.partOf: iot
+      ingress.enabled: false
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+
+  - it: should merge the app's security contexts into the defaults
+    set:
+      image.repository: ghcr.io/example/my-app
+      labels.component: api
+      labels.partOf: iot
+      ingress.enabled: false
+      podSecurityContext:
+        runAsUser: 101
+      containerSecurityContext:
+        readOnlyRootFilesystem: true
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 101
+            seccompProfile:
+              type: RuntimeDefault
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            readOnlyRootFilesystem: true
+
+  - it: should not mount the default ServiceAccount's token when the app has no ServiceAccount
     set:
       image.repository: ghcr.io/example/my-app
       labels.component: api
@@ -805,9 +851,39 @@ tests:
       ingress.enabled: false
     asserts:
       - notExists:
-          path: spec.template.spec.securityContext
-      - notExists:
-          path: spec.template.spec.containers[0].securityContext
+          path: spec.template.spec.serviceAccountName
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+
+  - it: should keep the ambient token off next to a projected one
+    set:
+      image.repository: ghcr.io/example/my-app
+      labels.component: api
+      labels.partOf: iot
+      ingress.enabled: false
+      serviceAccount.create: true
+      serviceAccount.projectedToken.enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+      - equal:
+          path: spec.template.spec.volumes[0].name
+          value: kube-api-access
+
+  - it: should mount the ambient token only when the app asks for it
+    set:
+      image.repository: ghcr.io/example/my-app
+      labels.component: api
+      labels.partOf: iot
+      ingress.enabled: false
+      serviceAccount.create: true
+      serviceAccount.automountServiceAccountToken: true
+    asserts:
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: true
 
   - it: should keep vars out of the pod template
     set:

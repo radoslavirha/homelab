@@ -1,6 +1,7 @@
 # ── Terraform state and provider cache ──────────────────────────────────────
 **/.terraform/
-**/.terraform.lock.hcl
+# The lock file of a stage is committed. One inside a module comes from an init run there and locks nothing.
+iac/modules/**/.terraform.lock.hcl
 **/terraform.tfstate
 **/terraform.tfstate.backup
 **/terraform.tfstate.*.backup

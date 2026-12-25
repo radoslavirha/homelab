@@ -44,6 +44,17 @@ data:
         originRequest:
           originServerName: auth.irha.cz
 
+      # Grafana's own metrics stay inside: Prometheus scrapes the pod directly and never
+      # comes through here. Rules match top to bottom, so this one stays ABOVE the rule that
+      # publishes the name.
+      #
+      # The regex is wider than `^/metrics` because this rule sees the path as the client sent
+      # it, and Traefik cleans it only afterwards: `//metrics`, `/./metrics` and `/x/../metrics`
+      # all reach Grafana as `/metrics`. A dashboard with "metrics" in its URL still opens.
+      - hostname: grafana.irha.cz
+        path: (^|/\.{0,2})/metrics
+        service: http_status:404
+
       # PUBLISHED 2026-09-22, second. Grafana has no local login at all -- the form and
       # HTTP Basic are both off -- so this name is only usable if auth.irha.cz above is
       # reachable, which is why the order is not negotiable. root_url and server.domain

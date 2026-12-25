@@ -44,6 +44,8 @@ spec:
         app.kubernetes.io/component: app
         app.kubernetes.io/part-of: home-assistant
     spec:
+      # Never calls the Kubernetes API.
+      automountServiceAccountToken: false
       # Home Assistant writes its state and closes the recorder's database on SIGTERM.
       # An empty one takes seconds, but the image allows itself 240 s for it
       # (S6_SERVICES_GRACETIME), and the Kubernetes default would cut that to 30.

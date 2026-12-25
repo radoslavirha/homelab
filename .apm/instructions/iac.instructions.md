@@ -16,6 +16,8 @@ applyTo: "iac/**"
 - Provider pins live in `iac/modules/<module>/versions.tf`. `clusters/server3/apps/main.tf` duplicates
   the helm pin; keep both in step. `modules/vault-config` pins vault `5.11.0` while `modules/apps` stays
   on `~> 4.0` on purpose: separate roots and lock files, and 5.x has the ephemeral KV read.
+- Each stage's `.terraform.lock.hcl` is committed. A changed provider pin needs the lock file of every stage that
+  uses it in the same change, with the hashes for both platforms: `docs/iac.md` § Provider lock files.
 
 ## Versions and Renovate
 

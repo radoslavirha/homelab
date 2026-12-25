@@ -49,6 +49,8 @@ spec:
         app.kubernetes.io/component: app
         app.kubernetes.io/part-of: mealie
     spec:
+      # Never calls the Kubernetes API.
+      automountServiceAccountToken: false
       # No securityContext.runAsNonRoot here, and that is not an oversight. The
       # upstream image has no USER directive: docker/entry.sh starts as root,
       # remaps the `abc` user to PUID/PGID, chowns /app so the mounted volume is
@@ -57,6 +59,10 @@ spec:
       containers:
         - name: mealie
           image: ghcr.io/mealie-recipes/mealie:v3.33.0
+          securityContext:
+            # Dropping from root to another user at start needs no escalation. The capabilities
+            # for it do have to stay.
+            allowPrivilegeEscalation: false
           ports:
             - name: http
               # 9000 is Mealie's API_PORT default and upstream says not to change

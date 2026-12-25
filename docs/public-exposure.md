@@ -87,6 +87,22 @@ everything and publishes every HTTPRoute on that cluster in one line — Longhor
 Traefik dashboard, the APIs. Verified 2026-09-22: a request to the edge with a forged `Host` for
 an unlisted name gets `530`, never a service.
 
+## Settings at the edge
+
+Two settings of the `irha.cz` zone are made by hand in the Cloudflare dashboard (SSL/TLS → Edge
+Certificates), so git does not show them:
+
+| Setting | Value |
+|---|---|
+| Always Use HTTPS | on |
+| HTTP Strict Transport Security (HSTS) | on, max-age 6 months, **without** subdomains, **without** preload |
+
+They act on every name that goes through Cloudflare, one published later included, and on nothing
+else. On the LAN a name resolves to Traefik directly, which answers on port 80 without a redirect.
+
+**Never turn on HSTS for subdomains.** It would reach the `homelab.irha.cz` names in every browser
+that has opened a published one.
+
 ## Publishing a new service
 
 Order matters. Steps 1–2 are reversible by deleting a file; step 4 is the moment the name is
@@ -155,6 +171,12 @@ address and you never touch Cloudflare, so a home browser cannot test this.
 - [ ] Authentik's event log shows the **real client IP**, not a pod or a Cloudflare address
 - [ ] LAN path unchanged: from the LAN the name still answers from `192.168.1.20x`
 - [ ] Nothing else became reachable: `dig @1.1.1.1` a LAN-only name and expect no answer
+- [ ] The name shows no metrics, and no admin page without a login. Try `/metrics`, `//metrics` and
+      `/x/../metrics` (`curl --path-as-is`): Traefik cleans a path only after the tunnel has matched
+      it. Close a path with a rule of its own, `http_status:404`, above the one that publishes the
+      name, as server3's ConfigMap does for Grafana
+- [ ] `http://<name>.irha.cz` redirects to `https`, and the `https` answer carries
+      `strict-transport-security`
 - [ ] Five deliberate wrong passwords produce a lockout, a Slack alert naming the right account
       and address, then clear the reputation entry (`identity.md` § Login surface)
 

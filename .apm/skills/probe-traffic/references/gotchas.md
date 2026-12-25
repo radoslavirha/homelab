@@ -92,8 +92,7 @@ is deleted or restarted, and its name must be unique per pod. Prefer sandbox tar
 ## The `kubectl debug` PodSecurity warning is not an error
 
 `Warning: would violate PodSecurity "restricted:latest"` is a warning; the container starts.
-Do not "fix" it with `--profile=restricted` — that sets `runAsNonRoot=true` and the provisioner
-image runs as root, so the probe would not start at all.
+A refusal that names `baseline` is an error: the command lacks `--profile=baseline`.
 
 ## `stripPrefix` changes the path between V1 and V2
 

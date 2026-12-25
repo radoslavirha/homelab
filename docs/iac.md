@@ -21,6 +21,20 @@ has no state and would plan everything as new.
 A remote backend is still wanted and nothing is built for it: the commented `backend "s3"` blocks show its shape, and
 MinIO, which they name, was never deployed.
 
+## Provider lock files
+
+The `.terraform.lock.hcl` of every stage is committed: it names the exact provider versions and their hashes, so another
+machine gets the providers that were checked here. It holds the hashes for macOS on ARM and Linux on x86. A plain `init` adds
+only those of the machine it runs on, so the next `init` on the other platform would change the committed file. After a
+provider bump, in every stage that uses the provider:
+
+```bash
+terraform init -backend=false -input=false -upgrade
+terraform providers lock -platform=darwin_arm64 -platform=linux_amd64
+```
+
+`-upgrade` raises every provider of the stage as far as its constraint allows, so read the diff of the lock file.
+
 ## Variables with a trap
 
 - **`talos_secrets_contract` is never bumped.** It is the version contract the machine secrets were generated with, frozen

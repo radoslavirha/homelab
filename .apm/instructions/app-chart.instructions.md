@@ -40,6 +40,16 @@ that cannot validate their own config (the nginx UIs); the APIs fail their own b
 - The chart injects `resource.opentelemetry.io/service.name` and `.version` (from `image.tag`) on every
   pod. A `podAnnotations` entry overrides either.
 
+## Security defaults
+
+- Every app gets `runAsNonRoot`, seccomp `RuntimeDefault`, no privilege escalation and no capabilities from the
+  chart. The app's `podSecurityContext` / `containerSecurityContext` are merged into that: a new app adds
+  `runAsUser` (a number, when its image names the user) and, when the image allows it, `readOnlyRootFilesystem: true`.
+- No pod gets a ServiceAccount token by itself. An app that calls the Kubernetes API or another service with one
+  sets `serviceAccount.projectedToken`, never `automountServiceAccountToken: true`.
+- All environments read the chart from the same commit: a chart change has no sandbox stage and restarts every app
+  whose render it changes.
+
 ## Health
 
 `livenessProbe`, `readinessProbe`, `startupProbe`, `lifecycle` (preStop sleep) and
