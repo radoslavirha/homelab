@@ -184,6 +184,9 @@ kubectl --context admin@server3 get applications -n argocd -o json \
 argocd app sync <name>   # with the port-forward flags above, until argocd.server3.homelab.irha.cz works
 ```
 
+The `network-policies-*` Applications never sync by themselves, so a new cluster has no isolation until you sync
+each of them once, after the apps run ([network-egress.md](network-egress.md)).
+
 ### Step 7 — OpenBao configuration (after Authentik is up)
 
 The `vault-config` stage adds the OIDC login through Authentik and the roles of the provisioner Jobs. **It cannot run
@@ -384,5 +387,13 @@ Commit and push. ArgoCD creates one Application per ApplicationSet; no Root App 
 kubectl --context admin@server3 get applications -n argocd | grep <cluster>
 kubectl --context admin@<cluster> wait --for=condition=Ready clusterSecretStore/openbao --timeout=120s
 ```
+
+A new cluster with a tunnel also gets the [isolation of new
+namespaces](network-egress.md#every-other-namespace-the-default), as a second commit once the platform runs:
+
+1. Copy server1's file in `network-policies/clusterwide/`, change the cluster in its comment, and replace its list with
+   the output of `kubectl --context admin@<cluster> get ns`. **A platform namespace that is missing there is cut off from the Kubernetes API.**
+2. Add an element with `set: clusterwide` and `namespace: kube-system` to `network-policies/NetworkPolicies.yaml`.
+3. Sync `network-policies-<cluster>-clusterwide` by hand. Until then nothing is isolated.
 
 server1 only: Home Assistant answers with 400 until somebody does its [first start](identity.md#first-start) by hand.

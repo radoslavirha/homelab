@@ -1,0 +1,26 @@
+# What Mealie needs beyond the default for its namespace
+# (network-policies/clusterwide/): the app and its Postgres talk to each other.
+#
+# Everything else comes from the default: in from the node (Traefik, probes), out to
+# DNS, Authentik and the internet, where recipe sites and the AI provider are. A
+# provider on the LAN, Ollama for example, needs a rule here first.
+#
+# `enableDefaultDeny: false` keeps this file from switching on a deny of its own, so
+# it only adds and may arrive before or after the default. It belongs to the app and
+# syncs with it, unlike the sets under network-policies/.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: mealie
+  namespace: mealie
+spec:
+  endpointSelector: {}
+  enableDefaultDeny:
+    ingress: false
+    egress: false
+  ingress:
+    - fromEndpoints:
+        - {}
+  egress:
+    - toEndpoints:
+        - {}

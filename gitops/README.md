@@ -80,4 +80,5 @@ One of our own apps is onboarded from the homelab-apps repository, with its skil
 - [ ] Its secrets seeded in OpenBao **before** the first sync, with a section in [secrets.md](../docs/secrets.md)
 - [ ] A row in the technology table of [architecture.md](../docs/architecture.md#technology-stack), if its use here has a
       reason, a limit or a trap
-- [ ] In `production` or `sandbox` on server1: the skill `network-egress`, because the default is deny
+- [ ] On server1 and server3: the skill `network-egress`. A new namespace reaches DNS, the identity provider and the
+      internet, but no other pod, its own database included, and nothing on the LAN

@@ -215,7 +215,7 @@ Tempo stores traces locally at `/var/tempo/traces` with a 20 Gi Longhorn PVC and
 
 ## Grafana datasources and correlations
 
-Datasources are provisioned automatically via ConfigMaps watched by the Grafana sidecar (label `grafana_datasource: "1"`). All ConfigMaps live in [gitops/k8s-manifests/server3/grafana/](../gitops/k8s-manifests/server3/grafana/). Hand-built dashboards (label `grafana_dashboard: "1"`) load from the same directory — see [Dashboards](#dashboards) below.
+Datasources are provisioned automatically via ConfigMaps watched by the Grafana sidecar (label `grafana_datasource: "1"`). All ConfigMaps live in [gitops/k8s-manifests/server3/grafana/](../gitops/k8s-manifests/server3/grafana/). Hand-built dashboards (label `grafana_dashboard: "1"`) load from the same directory — see [Dashboards](#dashboards) below. A datasource at a new address also needs a rule in [Grafana's network policy](network-egress.md#grafana).
 
 | Datasource | UID | URL |
 |------------|-----|-----|
@@ -393,12 +393,12 @@ Afterwards, confirm you actually closed it again, and that nothing was left swit
 # want: messageId auth.unauthorized
 curl -s -u nosuchuser:wrongpassword https://grafana.irha.cz/api/org
 
-# want: only the two network-policies apps, which are deliberately manual
+# want: only the network-policies apps, which are deliberately manual
 kubectl --context admin@server3 -n argocd get applications \
   -o custom-columns='NAME:.metadata.name,AUTOMATED:.spec.syncPolicy.automated' --no-headers | grep '<none>'
 ```
 
-`network-policies-server1-production` and `-sandbox` are **expected** in that output — they run manual on purpose ([NetworkPolicies.yaml](../gitops/argocd-manifests/apps/network-policies/NetworkPolicies.yaml)), for the same reason this runbook exists: `selfHeal` would undo the emergency rollback the next time ArgoCD reconciled. Anything *else* listed still has automation off and you left it that way.
+The `network-policies-*` Applications are **expected** in that output — they run manual on purpose ([NetworkPolicies.yaml](../gitops/argocd-manifests/apps/network-policies/NetworkPolicies.yaml)), for the same reason this runbook exists: `selfHeal` would undo the emergency rollback the next time ArgoCD reconciled. Anything *else* listed still has automation off and you left it that way.
 
 #### What of this is tested
 

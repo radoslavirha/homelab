@@ -6,8 +6,8 @@ global:
   networkPolicy:
     # Chart 10.0.0 flipped this default from false to true. Left at the new default it
     # renders SIX NetworkPolicies into a namespace that currently has none — the
-    # default-deny policies in gitops/k8s-manifests/<cluster>/network-policies/ cover the
-    # production and sandbox namespaces, never argocd. Two sources of truth on the control
+    # policies in gitops/k8s-manifests/<cluster>/network-policies/ never cover argocd, and
+    # the clusterwide default there names it as an exception. Two sources of truth on the control
     # plane is the single most likely way to lock yourself out of the tool you would need
     # to fix it with, so this keeps the existing model: network policy stays something this
     # repo declares explicitly, not something a chart default turns on during an upgrade.

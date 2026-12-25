@@ -1,14 +1,19 @@
 ---
 type: guide
-description: What app pods in the production and sandbox namespaces may reach under default-deny NetworkPolicy, and how to change it.
+description: What app pods may reach under default-deny network policy, in production, in sandbox and in every new namespace, and how to change it.
 tags: [networking, kubernetes]
 ---
 
 # Network egress — what app pods are allowed to reach
 
-`production` and `sandbox` on **server1** run under a default-deny NetworkPolicy. Those are the
-only namespaces this page covers — server2 had an identical set until its IoT estate was removed
-on 2026-09-13, which took both namespaces with it.
+Three things on this page:
+
+- `production` and `sandbox` on **server1** run under a default-deny NetworkPolicy with an allowlist.
+  Most of this page is about them.
+- **Every new namespace** on server1 and server3 starts isolated, by a clusterwide default:
+  [Every other namespace](#every-other-namespace-the-default).
+- **The Grafana pod** on server3 has an allowlist of its own: [Grafana](#grafana).
+
 An app pod can only reach what is explicitly allowed below. Everything else is dropped
 silently — there is no error, no refusal, no log line. The call just hangs until the client's
 own timeout fires.
@@ -56,9 +61,8 @@ files of an app that runs in one of them only (`knowledge-base-api`, `knowledge-
 
 ## What is allowed today
 
-Source of truth: `gitops/k8s-manifests/<cluster>/network-policies/<namespace>/`. The two
-clusters' directories are byte-identical and must stay that way — `diff -r` between them is
-empty.
+This section is about `production` and `sandbox`. Source of truth:
+`gitops/k8s-manifests/server1/network-policies/<namespace>/`.
 
 ### Every pod in the namespace
 
@@ -110,16 +114,48 @@ TCP 4000 (`NetworkPolicy.ingress-knowledge-base-api.yaml`, production only), its
 namespace. No other, and no metrics scraping — the apps push OTLP rather than being scraped. **A new inbound port needs a policy change**, including any UDP listener: the
 miot-bridge UDP listener on 4000 was removed in part because the policy permits TCP only.
 
+## Every other namespace: the default
+
+`CiliumClusterwideNetworkPolicy.namespace-default.yaml`, in `network-policies/clusterwide/` of server1 and of
+server3, selects every pod whose namespace is **not on the list in that file**. The list holds the namespaces
+that are older than the policy, except `mealie`, so a namespace created today is isolated without anyone thinking of it.
+
+| Direction | Allowed |
+| --- | --- |
+| In | from the node: Traefik and the kubelet, any port |
+| Out | DNS; `auth.irha.cz` on 443; the internet on TCP 80 and 443, without the private ranges |
+
+A new app can be opened, can log users in and can call an API on the internet. It reaches **no other pod,
+not even its own database**, and nothing on the LAN.
+
+- **An app that needs more** gets a `CiliumNetworkPolicy` in its own folder, `gitops/k8s-manifests/<cluster>/<app>/`. It
+  sets `enableDefaultDeny` to `false` for both directions: it then only adds to the default, and it does not
+  matter which of the two arrives first. Without that, the file switches on a deny of its own. Example:
+  [Mealie's](../gitops/k8s-manifests/server1/mealie/CiliumNetworkPolicy.mealie.yaml).
+- **Never add a new namespace to the list.** That removes the isolation instead of opening one path.
+- **Isolating an older namespace** means taking its name off the list. First record for a day what its pods
+  connect to, and write the policies it needs.
+- **On server3 the identity provider is the node itself**, so its rule names the entity `host` where server1's names an
+  address. An address rule for the own node matches nothing on these clusters.
+
+## Grafana
+
+Its namespace `monitoring` is on the list, so the default does not apply to it. Grafana is published to the internet
+and holds the credentials of every datasource, so its pod has a policy of its own:
+[CiliumNetworkPolicy.grafana.yaml](../gitops/k8s-manifests/server3/network-policies/grafana/CiliumNetworkPolicy.grafana.yaml).
+
+- **A new datasource, or an existing one at a new address, needs a rule there,** else its queries hang until Grafana's
+  timeout. So does an alert contact point that is not on the internet on 443.
+- The port in a rule is the pod's, not the Service's: Prometheus is 80 in the datasource and 9090 in the rule.
+
 ## Changing what is allowed
 
-Use the **`network-egress`** skill (`.apm/skills/network-egress/`) — it carries the procedure
+This is for `production` and `sandbox`; the skill covers the other sets too. Use the **`network-egress`** skill (`.apm/skills/network-egress/`) — it carries the procedure
 and, importantly, the verification step. Rough shape:
 
-1. Edit the right file under `gitops/k8s-manifests/server1/network-policies/<ns>/`. There is one
-   cluster to edit today. The two clusters' sets were required to stay byte-identical until
-   2026-09-13; if a second cluster is ever added back, restore that rule — tailoring each set to
-   what a cluster happens to run is how the LAN rule ends up missing on the one that later needs
-   it.
+1. Edit the right file under `gitops/k8s-manifests/server1/network-policies/<ns>/`. If a second cluster
+   ever runs these namespaces, its set must be a copy — tailoring each set to what a cluster happens to
+   run is how the LAN rule ends up missing on the one that later needs it.
 2. Update the table on this page in the same commit.
 3. Sync `network-policies-<cluster>-<ns>` in ArgoCD — these Applications are **manual-sync** on
    purpose.
@@ -138,5 +174,12 @@ kubectl --context admin@server1 -n production delete networkpolicy default-deny
 That restores ingress. To fully un-restrict a namespace, delete `allow-dns-egress` too — it is
 the file that actually arms egress enforcement, because `podSelector: {}` selects every pod and
 a pod selected by any egress policy denies everything it does not match.
+
+For a namespace under the clusterwide default, delete that policy. It frees every namespace that is not on
+the list, on that cluster:
+
+```bash
+kubectl --context admin@server1 delete ciliumclusterwidenetworkpolicy namespace-default
+```
 
 The ArgoCD Applications are manual-sync precisely so `selfHeal` cannot undo this rollback.

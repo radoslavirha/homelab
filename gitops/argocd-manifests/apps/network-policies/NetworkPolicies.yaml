@@ -1,8 +1,12 @@
-# network-policies — ApplicationSet (cluster × production + sandbox)
-# Raw manifests: gitops/k8s-manifests/<cluster>/network-policies/<env>/
+# network-policies — ApplicationSet, one element per policy set
+# Raw manifests: gitops/k8s-manifests/<cluster>/network-policies/<set>/
 #
-# ── One Application per namespace, on purpose ────────────────────────────────
-# The generator produces `network-policies-<cluster>-<env>`, so sandbox can be
+#   production, sandbox   the custom-app namespaces: default-deny plus an allowlist
+#   clusterwide           the default for every namespace that is not on its list
+#   grafana               the Grafana pod on server3, inside a namespace on that list
+#
+# ── One Application per set, on purpose ─────────────────────────────────────
+# The generator produces `network-policies-<cluster>-<set>`, so sandbox can be
 # synced, verified and (if needed) rolled back entirely independently of
 # production. That separation is the whole rollout strategy: sandbox is the
 # canary, and a canary that shares an Application with production is not one.
@@ -16,16 +20,16 @@
 # time ArgoCD reconciled — turning the emergency brake into a temporary one.
 # Switch to automated once both clusters have run enforced for a while.
 #
-# ── server1 only, since 2026-09-13 ──────────────────────────────────────────
+# ── production and sandbox: server1 only, since 2026-09-13 ───────────────────
 # server2's entire IoT estate was removed (it is being repurposed to host an
-# LLM), taking its production and sandbox namespaces with it. This generator
-# used to be cluster × env across both clusters, and the two clusters' policy
-# sets were required to stay byte-identical for that reason.
+# LLM), taking its production and sandbox namespaces with it. Until then the
+# production and sandbox sets of the two clusters were kept identical rather than
+# tailored to what each cluster happened to run, because tailoring is how the LAN
+# rule ends up missing on the cluster that later needs it. Keep that in mind if a
+# second cluster ever runs those namespaces again.
 #
-# That rule is now moot, but the reasoning behind it is not: policy sets were
-# kept identical rather than tailored to what each cluster happened to run,
-# because tailoring is how the LAN rule ends up missing on the cluster that
-# later needs it. Keep that in mind if a second cluster is ever added back.
+# ── clusterwide: the clusters with a tunnel ─────────────────────────────────
+# server1 and server3 publish names to the internet, server2 does not.
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:
@@ -33,30 +37,43 @@ metadata:
   namespace: argocd
 spec:
   generators:
-    - matrix:
-        generators:
-          - list:
-              elements:
-                - cluster: server1
-                  clusterServer: https://192.168.1.200:6443
-          - list:
-              elements:
-                - env: production
-                - env: sandbox
+    - list:
+        elements:
+          - cluster: server1
+            clusterServer: https://192.168.1.200:6443
+            set: production
+            namespace: production
+          - cluster: server1
+            clusterServer: https://192.168.1.200:6443
+            set: sandbox
+            namespace: sandbox
+          # Cluster-scoped, so `namespace` is only what an Application must name.
+          - cluster: server1
+            clusterServer: https://192.168.1.200:6443
+            set: clusterwide
+            namespace: kube-system
+          - cluster: server3
+            clusterServer: https://kubernetes.default.svc
+            set: clusterwide
+            namespace: kube-system
+          - cluster: server3
+            clusterServer: https://kubernetes.default.svc
+            set: grafana
+            namespace: monitoring
   template:
     metadata:
-      name: network-policies-{{cluster}}-{{env}}
+      name: network-policies-{{cluster}}-{{set}}
     spec:
       project: default
       source:
         repoURL: https://github.com/radoslavirha/homelab
         targetRevision: HEAD
-        path: gitops/k8s-manifests/{{cluster}}/network-policies/{{env}}
+        path: gitops/k8s-manifests/{{cluster}}/network-policies/{{set}}
       destination:
         server: '{{clusterServer}}'
-        namespace: '{{env}}'
+        namespace: '{{namespace}}'
       syncPolicy:
         syncOptions:
-          # The namespaces are created by the application ApplicationSets in
-          # wave 4; this must never be the thing that creates them.
+          # The namespaces are created by the ApplicationSets of the apps, in an
+          # earlier wave; this must never be the thing that creates them.
           - CreateNamespace=false
