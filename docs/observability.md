@@ -215,7 +215,7 @@ Tempo stores traces locally at `/var/tempo/traces` with a 20 Gi Longhorn PVC and
 
 ## Grafana datasources and correlations
 
-Datasources are provisioned automatically via ConfigMaps watched by the Grafana sidecar (label `grafana_datasource: "1"`). All ConfigMaps live in [gitops/k8s-manifests/server3/grafana/](../gitops/k8s-manifests/server3/grafana/). Hand-built dashboards (label `grafana_dashboard: "1"`) load from the same directory — see [Dashboards](#dashboards) below.
+Datasources are provisioned automatically via ConfigMaps watched by the Grafana sidecar (label `grafana_datasource: "1"`). All ConfigMaps live in [gitops/k8s-manifests/server3/grafana/](../gitops/k8s-manifests/server3/grafana/). Hand-built dashboards (label `grafana_dashboard: "1"`) load from the same directory — see [Dashboards](#dashboards) below. A datasource at a new address also needs a rule in [Grafana's network policy](network-egress.md#grafana).
 
 | Datasource | UID | URL |
 |------------|-----|-----|

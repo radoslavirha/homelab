@@ -1,0 +1,116 @@
+# Grafana: who may reach its pod, and what the pod may reach.
+#
+# Grafana is published to the internet and holds the credentials of every datasource.
+# Its namespace `monitoring` is on the list of the clusterwide default, so nothing else
+# isolates it. Only the Grafana pod is selected here, the rest of `monitoring` stays open.
+#
+# A new datasource needs a rule here. Without one its queries hang until Grafana's own
+# timeout, and nothing in the message points at a network policy.
+#
+# Ports are those of the pods, not of the Services: Cilium translates a Service to its
+# pod before it evaluates policy. Prometheus is :80 in the datasource and :9090 here.
+#
+# Manual sync. Emergency brake, without a pod restart:
+#   kubectl --context admin@server3 -n monitoring delete ciliumnetworkpolicy grafana
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: grafana
+  namespace: monitoring
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: grafana
+      app.kubernetes.io/instance: grafana
+  ingress:
+    # The node: Traefik (hostNetwork) and the kubelet's probes. An entity, because Cilium
+    # does not match the node by address here (`policyCIDRMatchMode` is unset).
+    - fromEntities:
+        - host
+      toPorts:
+        - ports:
+            - port: "3000"
+              protocol: TCP
+    # Alloy scrapes Grafana's own metrics, the renderer opens the page it takes a
+    # picture of.
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: alloy-receiver
+        - matchLabels:
+            app.kubernetes.io/name: grafana-image-renderer
+      toPorts:
+        - ports:
+            - port: "3000"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: prometheus
+            app.kubernetes.io/component: server
+      toPorts:
+        - ports:
+            - port: "9090"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: loki
+            app.kubernetes.io/component: single-binary
+      toPorts:
+        - ports:
+            - port: "3100"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: tempo
+      toPorts:
+        - ports:
+            - port: "3200"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: grafana-image-renderer
+      toPorts:
+        - ports:
+            - port: "8081"
+              protocol: TCP
+    # InfluxDB on server1, through its Traefik.
+    - toCIDR:
+        - 192.168.1.200/32
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    # The node, for two things. 6443: the Kubernetes API, from which the sidecars read
+    # dashboards, datasources and alert rules. 443: Traefik, where auth.irha.cz answers for
+    # the login. That name resolves to this node, so an address rule would match nothing,
+    # and the rule opens all of this cluster's Traefik.
+    - toEntities:
+        - host
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+            - port: "6443"
+              protocol: TCP
+    # The internet: alert messages to Slack, dashboards the init container downloads.
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

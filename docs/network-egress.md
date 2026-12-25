@@ -6,12 +6,13 @@ tags: [networking, kubernetes]
 
 # Network egress — what app pods are allowed to reach
 
-Two things on this page:
+Three things on this page:
 
 - `production` and `sandbox` on **server1** run under a default-deny NetworkPolicy with an allowlist.
   Most of this page is about them.
 - **Every new namespace** on server1 and server3 starts isolated, by a clusterwide default:
   [Every other namespace](#every-other-namespace-the-default).
+- **The Grafana pod** on server3 has an allowlist of its own: [Grafana](#grafana).
 
 An app pod can only reach what is explicitly allowed below. Everything else is dropped
 silently — there is no error, no refusal, no log line. The call just hangs until the client's
@@ -136,6 +137,16 @@ not even its own database**, and nothing on the LAN.
   connect to, and write the policies it needs.
 - **On server3 the identity provider is the node itself**, so its rule names the entity `host` where server1's names an
   address. An address rule for the own node matches nothing on these clusters.
+
+## Grafana
+
+Its namespace `monitoring` is on the list, so the default does not apply to it. Grafana is published to the internet
+and holds the credentials of every datasource, so its pod has a policy of its own:
+[CiliumNetworkPolicy.grafana.yaml](../gitops/k8s-manifests/server3/network-policies/grafana/CiliumNetworkPolicy.grafana.yaml).
+
+- **A new datasource, or an existing one at a new address, needs a rule there,** else its queries hang until Grafana's
+  timeout. So does an alert contact point that is not on the internet on 443.
+- The port in a rule is the pod's, not the Service's: Prometheus is 80 in the datasource and 9090 in the rule.
 
 ## Changing what is allowed
 

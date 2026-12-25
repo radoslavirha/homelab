@@ -1,6 +1,6 @@
 ---
 name: network-egress
-description: "Change what pods are allowed to reach on the network: the app pods in production/sandbox, and any app in a new namespace. Use when: an app gained a dependency the default-deny policy does not permit (a non-80/443 port, a LAN host, a new in-cluster service, a new inbound port), a call times out in-cluster but works locally, or Hubble shows Policy denied DROPPED. Also use when adding an app to production/sandbox, or a third-party app with a namespace of its own on server1 or server3, whose pods cannot even reach their own database without a policy."
+description: "Change what pods are allowed to reach on the network: the app pods in production/sandbox, and any app in a new namespace. Use when: an app gained a dependency the default-deny policy does not permit (a non-80/443 port, a LAN host, a new in-cluster service, a new inbound port), a call times out in-cluster but works locally, or Hubble shows Policy denied DROPPED. Also use when Grafana gets a new datasource, when adding an app to production/sandbox, or a third-party app with a namespace of its own on server1 or server3, whose pods cannot even reach their own database without a policy."
 argument-hint: "What needs to reach what, e.g. 'qr-manager-api needs redis.iot:6379' or 'interactive-map-feeder needs an API on 8443'"
 ---
 
@@ -10,8 +10,8 @@ argument-hint: "What needs to reach what, e.g. 'qr-manager-api needs redis.iot:6
 allowlist without turning a config edit into an outage.
 
 Every other namespace that is not on a list of older ones is isolated by a clusterwide default, on server1
-and server3. For an app there, go to [An app with a namespace of its own](#an-app-with-a-namespace-of-its-own); the
-rest of this page is about `production` and `sandbox`.
+and server3. For an app there, go to [An app with a namespace of its own](#an-app-with-a-namespace-of-its-own), for
+Grafana to [Grafana](#grafana). The rest of this page is about `production` and `sandbox`.
 
 Reference for what is allowed today: `docs/network-egress.md`.
 Policies: `gitops/k8s-manifests/server1/network-policies/<environment>/`.
@@ -179,6 +179,14 @@ restart of that app is the whole test.
 For end-to-end proof that a path works rather than merely being permitted, use the
 **`probe-traffic`** skill — V3 (in-pod) is the correct vantage for egress, because it inherits
 the app pod's Cilium identity.
+
+## Grafana
+
+The Grafana pod on server3 has an allowlist of its own, because its namespace is on the list of the clusterwide default. A
+new datasource or alert receiver is one more rule in
+`gitops/k8s-manifests/server3/network-policies/grafana/CiliumNetworkPolicy.grafana.yaml`. Then steps 4 to 6 with
+`network-policies-server3-grafana`, on `admin@server3` in the namespace `monitoring`: there is no sandbox before it. After the
+restart, open one dashboard per datasource.
 
 ## An app with a namespace of its own
 

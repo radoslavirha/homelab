@@ -3,6 +3,7 @@
 #
 #   production, sandbox   the custom-app namespaces: default-deny plus an allowlist
 #   clusterwide           the default for every namespace that is not on its list
+#   grafana               the Grafana pod on server3, inside a namespace on that list
 #
 # ── One Application per set, on purpose ─────────────────────────────────────
 # The generator produces `network-policies-<cluster>-<set>`, so sandbox can be
@@ -55,6 +56,10 @@ spec:
             clusterServer: https://kubernetes.default.svc
             set: clusterwide
             namespace: kube-system
+          - cluster: server3
+            clusterServer: https://kubernetes.default.svc
+            set: grafana
+            namespace: monitoring
   template:
     metadata:
       name: network-policies-{{cluster}}-{{set}}
