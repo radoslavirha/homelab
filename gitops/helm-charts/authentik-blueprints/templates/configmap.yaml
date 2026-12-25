@@ -867,7 +867,8 @@ data:
             # page's JavaScript, and a 30-minute login there means a reconnect prompt every
             # half hour. The offline_access scope mapping below is what makes Authentik
             # actually return the token. Revocation: disable the user, or drop them from the
-            # gate group -- the next refresh is refused.
+            # role groups at the targets. The gate group alone is not enough: Authentik does
+            # not check it on a refresh (read from the 2026.8.7 source).
             {{- end }}
           {{- end }}
           {{- if $app.clientCredentials }}

@@ -341,7 +341,7 @@ applications:
     # per_provider, so each registration would be its own issuer, and the MCP server's
     # metadata would have to list one authorization server per client app. One registration
     # is one issuer, one trusted-issuer row, and one list below to extend. The cost: client
-    # apps cannot be revoked one by one -- a person is, through the gate group.
+    # apps cannot be revoked one by one -- a person is: docs/identity.md § Client-only applications.
     #
     # Public + PKCE, no secret -- Postman's shape. The client app is configured with
     # client_id `knowledge-base-mcp-clients` and asks for `openid profile email roles`: without
