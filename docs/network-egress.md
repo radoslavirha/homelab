@@ -117,7 +117,7 @@ miot-bridge UDP listener on 4000 was removed in part because the policy permits 
 
 `CiliumClusterwideNetworkPolicy.namespace-default.yaml`, in `network-policies/clusterwide/` of server1 and of
 server3, selects every pod whose namespace is **not on the list in that file**. The list holds the namespaces
-that are older than the policy, so a namespace created today is isolated without anyone thinking of it.
+that are older than the policy, except `mealie`, so a namespace created today is isolated without anyone thinking of it.
 
 | Direction | Allowed |
 | --- | --- |
@@ -129,7 +129,8 @@ not even its own database**, and nothing on the LAN.
 
 - **An app that needs more** gets a `CiliumNetworkPolicy` in its own folder, `gitops/k8s-manifests/<cluster>/<app>/`. It
   sets `enableDefaultDeny` to `false` for both directions: it then only adds to the default, and it does not
-  matter which of the two arrives first. Without that, the file switches on a deny of its own.
+  matter which of the two arrives first. Without that, the file switches on a deny of its own. Example:
+  [Mealie's](../gitops/k8s-manifests/server1/mealie/CiliumNetworkPolicy.mealie.yaml).
 - **Never add a new namespace to the list.** That removes the isolation instead of opening one path.
 - **Isolating an older namespace** means taking its name off the list. First record for a day what its pods
   connect to, and write the policies it needs.

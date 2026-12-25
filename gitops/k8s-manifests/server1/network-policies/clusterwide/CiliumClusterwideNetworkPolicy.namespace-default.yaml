@@ -9,8 +9,9 @@
 # says so: skill `network-egress`.
 #
 # ── The list ─────────────────────────────────────────────────────────────────
-# The namespaces older than this policy. `production` and `sandbox` have stricter
-# policies of their own, `home-assistant` is there to talk to devices on the LAN.
+# The namespaces older than this policy, except `mealie`, which is isolated by it.
+# `production` and `sandbox` have stricter policies of their own, `home-assistant` is
+# there to talk to devices on the LAN.
 # Taking a name off the list is how an older namespace gets this default. Do not add
 # a new namespace: give the app a policy for what it needs.
 #
@@ -47,7 +48,6 @@ spec:
           - kube-public
           - kube-system
           - longhorn-system
-          - mealie
           - mongodb
           - monitoring
           - open-webui
