@@ -57,9 +57,14 @@ spec:
         app.kubernetes.io/component: app
         app.kubernetes.io/part-of: open-webui
     spec:
+      # Never calls the Kubernetes API.
+      automountServiceAccountToken: false
       containers:
         - name: open-webui
           image: ghcr.io/open-webui/open-webui:v0.11.3
+          securityContext:
+            # The image stays root (see the header), so its capabilities stay too.
+            allowPrivilegeEscalation: false
           ports:
             - name: http
               # 8080 is what the Dockerfile EXPOSEs and what its own HEALTHCHECK

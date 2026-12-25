@@ -179,7 +179,8 @@ verdicts.
 
 ## What the probe image can do
 
-`ghcr.io/radoslavirha/homelab-provisioner:latest` — debian bookworm-slim. Verified contents:
+`ghcr.io/radoslavirha/homelab-provisioner:latest` — debian bookworm-slim, not root (UID 65532, or the
+app pod's own UID in V3): files go to `/tmp`, and nothing can be installed. Verified contents:
 
 | Tool | Path | Use |
 |---|---|---|

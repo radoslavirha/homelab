@@ -40,9 +40,9 @@ Loxone is the only physical IoT controller. It talks to MiOT Bridge over MQTT (a
 The backend pods (`qr-manager-api`, `miot-bridge-api`, `interactive-map-feeder-api`,
 `knowledge-base-api`, `knowledge-base-mcp`) run **non-root and enforced**: `runAsNonRoot: true`
 with the numeric UID 65532 their images declare, all capabilities dropped, no privilege escalation, `RuntimeDefault` seccomp and a
-**read-only root filesystem**. Set in `gitops/helm-values/server1/apps/<app>/values.yaml`; the chart
-keys are `podSecurityContext` / `containerSecurityContext`, covered by
-`gitops/helm-charts/app/tests/deployment_test.yaml`.
+**read-only root filesystem**. The UID and the read-only root filesystem come from
+`gitops/helm-values/server1/apps/<app>/values.yaml`; the rest is the default of the `app` chart for every app
+(`podSecurityContext` / `containerSecurityContext`).
 
 The nginx UI pods (`qr-manager-ui`, `knowledge-base-ui`, `homelab-dashboard-ui`) run non-root
 with the same restrictions, as UID 101 on port 8080. Only their root filesystem stays writable:

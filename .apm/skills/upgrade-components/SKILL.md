@@ -27,12 +27,13 @@ against **this repo's** values, deploys it the right way, and loops until the cl
 | Household app (Mealie, Open WebUI, Home Assistant, Ollama) | image tag in the Deployment under `gitops/k8s-manifests/<cluster>/<app>/` — no chart. Home Assistant: in both containers | ArgoCD |
 | Home Assistant login integration | `AUTH_OIDC_VERSION` and `AUTH_OIDC_SHA256` in `gitops/k8s-manifests/server1/home-assistant/Deployment.yaml`. **Renovate does not see it:** check that its release supports the new Home Assistant with every Home Assistant bump | ArgoCD |
 | Provisioner image | `gitops/helm-charts/provisioner/values.yaml` → `image.digest` (a chart value, not Terraform) | ArgoCD |
+| `influx` and `bao` CLI, Debian base of the provisioner image | `provisioner/Dockerfile` → `*_VERSION` with its `*_SHA256`, and the digest in `FROM`. **Renovate raises the version only:** put the new checksum into the same change, or the image build fails after the merge | the image workflow on `main`, then the row above |
 | Talos Linux | `iac/clusters/<cluster>/bootstrap/main.tf` → `talos_version` | **nothing** — `talosctl upgrade` |
 | Kubernetes | `iac/clusters/<cluster>/bootstrap/main.tf` → `kubernetes_version` | `terraform apply`, then verify |
 | Cilium · Longhorn · Gateway API CRDs | `iac/clusters/<cluster>/platform/main.tf` → `cilium_version` · `longhorn_version` · `gateway_api_version` | `terraform apply` |
 | ArgoCD | `iac/clusters/server3/apps/main.tf` → `argocd_chart_version` | `terraform apply` |
 | OpenBao | `iac/clusters/server3/vault/main.tf` → `openbao_version` | `terraform apply` |
-| Terraform providers | `iac/modules/<module>/versions.tf`; `clusters/server3/apps/main.tf` duplicates the helm pin — change both | `terraform init -upgrade` |
+| Terraform providers | `iac/modules/<module>/versions.tf`; `clusters/server3/apps/main.tf` duplicates the helm pin — change both. The `.terraform.lock.hcl` of every stage that uses the provider changes with it: `docs/iac.md` § Provider lock files | `terraform init`, then `terraform apply` |
 | `ArgoCD.yaml` | `gitops/argocd-manifests/ArgoCD.yaml` | **nothing** — `kubectl -n argocd apply -f` by hand |
 
 **Renovate** (Mend app) watches every pin and reports to a Dependency Dashboard issue.

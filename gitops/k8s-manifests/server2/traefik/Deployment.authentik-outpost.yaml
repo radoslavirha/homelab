@@ -41,6 +41,8 @@ spec:
         app.kubernetes.io/component: forward-auth
         app.kubernetes.io/part-of: authentik
     spec:
+      # Never calls the Kubernetes API.
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         seccompProfile:

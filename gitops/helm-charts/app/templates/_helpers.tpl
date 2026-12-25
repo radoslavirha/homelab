@@ -341,9 +341,9 @@
      apiserver. Those belong in `audiences:` below, at their own paths,
      alongside this one; they do not replace it.
 
-     Kept opt-in. `automountServiceAccountToken: false` on the ServiceAccount
-     stays as it is: this volume is explicit, scoped and short-lived, which is
-     the point. A workload that never calls the apiserver gets nothing.
+     Kept opt-in. `automountServiceAccountToken: false` on the pod stays as it
+     is: this volume is explicit, scoped and short-lived, which is the point.
+     A workload that never calls the apiserver gets nothing.
 */}}
 
 {{/* Mount path. The conventional location, so Kubernetes client libraries

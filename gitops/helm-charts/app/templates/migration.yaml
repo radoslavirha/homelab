@@ -52,6 +52,9 @@ spec:
       {{- if or $serviceAccount.create $serviceAccount.name }}
       serviceAccountName: {{ include "app.serviceAccountName" $ctx }}
       {{- end }}
+      {{- /* Outside the condition above: a pod without a ServiceAccount of its own gets the
+             namespace's `default` one, and Kubernetes mounts that token too. */}}
+      automountServiceAccountToken: {{ $serviceAccount.automountServiceAccountToken | default false }}
       {{- with $application.podSecurityContext }}
       securityContext:
         {{- toYaml . | nindent 8 }}

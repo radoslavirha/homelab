@@ -151,7 +151,7 @@ Each backend API has a dedicated Kubernetes ServiceAccount (preparation for futu
 | knowledge-base-api | `api-knowledge-base-knowledge-base-api` | production | `production` | server1; indexes the knowledge base into Postgres and serves search. No projected token: it trusts Authentik issuers only |
 | knowledge-base-mcp | `mcp-knowledge-base-knowledge-base-mcp` | production | `production` | server1; the MCP server in front of knowledge-base-api. No projected token: it trusts Authentik issuers only |
 
-All ServiceAccounts have `automountServiceAccountToken: false` — tokens are not auto-mounted. When API-to-API communication is enabled, projected tokens will be mounted on-demand via the Deployment spec.
+No pod of ours gets a token it did not ask for. The `app` chart sets `automountServiceAccountToken: false` on the pod, so it also holds for an app without a ServiceAccount of its own, and the raw manifests do the same. An app that needs a token asks for a projected one (`serviceAccount.projectedToken`).
 
 ## Multi-cluster design decisions
 
