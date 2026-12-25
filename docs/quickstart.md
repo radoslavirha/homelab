@@ -378,11 +378,8 @@ server1 and server2 are in the ApplicationSets already. For a new cluster add an
 A cluster with the platform and nothing else is in all of `infra/`, `observability/` and `dashboards/` under
 `gitops/argocd-manifests/apps/`, and in `gateway/ExternalDNS.yaml` and `gateway/Traefik.yaml`. Add it to
 `gateway/Cloudflared.yaml` only if it publishes a name to the internet: that needs a tunnel and
-`secret/<cluster>/cloudflared` ([public-exposure.md](public-exposure.md)). Such a cluster also gets the isolation of new
-namespaces: an element with `set: clusterwide` and `namespace: kube-system` in `network-policies/NetworkPolicies.yaml`,
-and a policy file of its own ([network-egress.md](network-egress.md#every-other-namespace-the-default)). Its list names
-the namespaces the cluster has by then, and the rule for the identity provider is server1's, because `auth.irha.cz` is
-another node. Every other ApplicationSet is for a workload that runs on one cluster.
+`secret/<cluster>/cloudflared` ([public-exposure.md](public-exposure.md)). Every other ApplicationSet is for a workload
+that runs on one cluster.
 
 Commit and push. ArgoCD creates one Application per ApplicationSet; no Root App is applied again.
 
@@ -390,5 +387,13 @@ Commit and push. ArgoCD creates one Application per ApplicationSet; no Root App 
 kubectl --context admin@server3 get applications -n argocd | grep <cluster>
 kubectl --context admin@<cluster> wait --for=condition=Ready clusterSecretStore/openbao --timeout=120s
 ```
+
+A new cluster with a tunnel also gets the [isolation of new
+namespaces](network-egress.md#every-other-namespace-the-default), as a second commit once the platform runs:
+
+1. Copy server1's file in `network-policies/clusterwide/`, change the cluster in its comment, and replace its list with
+   the output of `kubectl --context admin@<cluster> get ns`. **A platform namespace that is missing there is cut off from the Kubernetes API.**
+2. Add an element with `set: clusterwide` and `namespace: kube-system` to `network-policies/NetworkPolicies.yaml`.
+3. Sync `network-policies-<cluster>-clusterwide` by hand. Until then nothing is isolated.
 
 server1 only: Home Assistant answers with 400 until somebody does its [first start](identity.md#first-start) by hand.
