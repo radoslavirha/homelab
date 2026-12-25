@@ -122,7 +122,7 @@ templates:
                           "count": 1,
                           "backoffMs": 500
                       },
-                      "circuitBreaker": {}
+                      "circuitBreaker": { "minimumCalls": 5 }
                   },
                   "retriableStatusCodes": [500, 502, 503, 504, 408]
               }

@@ -24,7 +24,7 @@ templates:
                           "count": 2,
                           "backoffMs": 500
                       },
-                      "circuitBreaker": {}
+                      "circuitBreaker": { "minimumCalls": 5 }
                   },
                   "logging": {
                       "enabled": true,
@@ -42,7 +42,7 @@ templates:
                           "count": 2,
                           "backoffMs": 500
                       },
-                      "circuitBreaker": {}
+                      "circuitBreaker": { "minimumCalls": 5 }
                   },
                   "logging": {
                       "enabled": true,

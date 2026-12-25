@@ -82,7 +82,7 @@ templates:
                           "count": 1,
                           "backoffMs": 1000
                       },
-                      "circuitBreaker": {}
+                      "circuitBreaker": { "minimumCalls": 5 }
                   },
                   "retriableStatusCodes": [500, 502, 503, 504, 408]
               },
@@ -92,7 +92,7 @@ templates:
                       "timeout": {
                           "ms": 5000
                       },
-                      "circuitBreaker": {}
+                      "circuitBreaker": { "minimumCalls": 5 }
                   },
                   "retriableStatusCodes": [500, 502, 503, 504, 408]
               }
