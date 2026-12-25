@@ -23,9 +23,9 @@ metadata:
     app.kubernetes.io/part-of: home-assistant
   annotations:
     argocd.argoproj.io/sync-wave: "2"
-    # Restart when the ConfigMap changes: configuration.yaml is mounted with subPath,
-    # which the kubelet never updates in a running pod, and Home Assistant reads it
-    # only at start. Reloader runs in opt-in mode; this annotation is the opt.
+    # Restart when the ConfigMap changes: the init container copies configuration.yaml,
+    # and Home Assistant reads it only at start. Reloader runs in opt-in mode; this
+    # annotation is the opt.
     reloader.stakater.com/auto: "true"
 spec:
   replicas: 1
@@ -52,17 +52,24 @@ spec:
       # Not privileged and no hostNetwork either: only device discovery by broadcast
       # would need the host's network, and devices are added by address.
       initContainers:
-        # The login integration, unpacked anew at every start, so that the volume never
-        # holds another version than this file. The release zip, not the source archive:
-        # only the zip has the built stylesheet. GitHub unreachable, or a checksum that
-        # does not match: the pod does not start. Home Assistant then installs the
-        # integration's Python dependency from PyPI, also anew in every pod.
-        - name: auth-oidc
+        # Puts on the volume what git decides, anew in every pod: configuration.yaml and
+        # the login integration.
+        #
+        # configuration.yaml is copied, not mounted into /config: Home Assistant restores
+        # a backup by deleting everything there, and a mounted file cannot be deleted. The
+        # restore would stop halfway, with the users and settings already gone.
+        #
+        # The integration comes as the release zip, not the source archive: only the zip
+        # has the built stylesheet. GitHub unreachable, or a checksum that does not match:
+        # the pod does not start. Home Assistant then installs the integration's Python
+        # dependency from PyPI, also anew in every pod.
+        - name: prepare-config
           # The same image as below: it has curl and unzip, and is on the node already.
           image: ghcr.io/home-assistant/home-assistant:2026.12.3
           command: ["/bin/sh", "-euc"]
           args:
             - |
+              cp /configuration/configuration.yaml /config/configuration.yaml
               curl -fsSL --retry 5 --retry-all-errors -o /tmp/auth_oidc.zip \
                 "https://github.com/christiaangoossens/hass-oidc-auth/releases/download/v${AUTH_OIDC_VERSION}/hass-oidc-auth.zip"
               echo "${AUTH_OIDC_SHA256}  /tmp/auth_oidc.zip" | sha256sum -c -
@@ -78,6 +85,9 @@ spec:
           volumeMounts:
             - name: config
               mountPath: /config
+            - name: configuration
+              mountPath: /configuration
+              readOnly: true
           resources:
             requests:
               cpu: 10m
@@ -97,10 +107,6 @@ spec:
           volumeMounts:
             - name: config
               mountPath: /config
-            - name: configuration
-              mountPath: /config/configuration.yaml
-              subPath: configuration.yaml
-              readOnly: true
           # /manifest.json is the frontend's web app manifest: it needs no login and
           # answers before the first account exists. The probes come straight from the
           # kubelet, without X-Forwarded-For, so they pass whether or not the reverse

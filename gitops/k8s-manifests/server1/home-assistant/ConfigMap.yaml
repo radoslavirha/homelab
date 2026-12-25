@@ -1,6 +1,7 @@
 ---
-# Home Assistant's configuration.yaml, mounted read-only over the volume. Only what
-# the UI cannot set belongs here; everything set in the UI lives on the volume.
+# Home Assistant's configuration.yaml. The init container in Deployment.yaml copies it
+# to the volume in every new pod, over whatever is there. Only what the UI cannot set
+# belongs here; everything set in the UI lives on the volume.
 #
 # ── There is deliberately no `http:` block ──────────────────────────────────
 # Home Assistant takes an `http:` block over only once, as a trial of 5 minutes.
@@ -17,7 +18,7 @@ metadata:
     app.kubernetes.io/component: config
     app.kubernetes.io/part-of: home-assistant
   annotations:
-    # Wave 0: before the Deployment that mounts it.
+    # Wave 0: before the Deployment that reads it.
     argocd.argoproj.io/sync-wave: "0"
 data:
   configuration.yaml: |

@@ -24,8 +24,13 @@ spec:
   parentRefs:
     # The shared Traefik Gateway. Its websecure listener is `namespacePolicy:
     # from: All`, so a route in this namespace attaches with no ReferenceGrant.
+    #
+    # `sectionName`: HTTPS only. Without it the route also attaches to port 80, which has
+    # no redirect. There the owner's password would travel in plaintext, and the Authentik
+    # login fails, because only the https callback is registered.
     - name: traefik-gateway
       namespace: traefik
+      sectionName: websecure
   hostnames:
     - homeassistant.server1.homelab.irha.cz
   rules:

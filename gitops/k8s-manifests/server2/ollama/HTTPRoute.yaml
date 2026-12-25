@@ -36,8 +36,8 @@ spec:
     # The shared Traefik Gateway. Its websecure listener is `namespacePolicy:
     # from: All`, so a route in this namespace attaches with no ReferenceGrant.
     #
-    # `sectionName` is a DIVERGENCE from every other HTTPRoute in this repo,
-    # which omit it and therefore attach to BOTH listeners — web:80 as well as
+    # `sectionName` is a DIVERGENCE from nearly every other HTTPRoute in this
+    # repo: those omit it and therefore attach to BOTH listeners — web:80 as well as
     # websecure:443. The allowlist filter below applies either way, so this is
     # not about access; it is that prompts and completions are the payload here,
     # and there is no reason to serve them in plaintext on the LAN when nothing

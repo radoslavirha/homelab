@@ -123,7 +123,7 @@ there is no volume-level restore. Longhorn and Kubernetes have no downgrade path
 
 **Take a dump by hand before anything that cannot be rolled back**, of whatever the change can touch:
 `talosctl etcd snapshot` per cluster, `pg_dump` (Authentik, Mealie, Open WebUI), `mongodump`,
-`influx backup`, a backup from Home Assistant's own UI, `bao operator raft snapshot` (needs OpenBao unsealed, so before, not after).
+`influx backup`, a backup from Home Assistant's UI (download it: it is written to the same volume), `bao operator raft snapshot` (needs OpenBao unsealed, so before, not after).
 
 - MinIO was dropped as a backup destination; do not re-propose it.
 - Prometheus, Loki, Tempo, Grafana and EMQX need no dump: reconstructible telemetry, provisioned from
