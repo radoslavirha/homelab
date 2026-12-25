@@ -23,6 +23,8 @@ spec:
       containers:
         - name: provisioner
           image: {{ include "provisioner.image" $ }}
+          securityContext:
+            {{- include "provisioner.containerSecurityContext" $ | nindent 12 }}
           env:
             - name: EMQX_USER
               valueFrom:

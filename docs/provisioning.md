@@ -35,6 +35,8 @@ Key properties of every provisioner Job:
   10-minute ServiceAccount token instead, used once to log in. It makes no K8s API calls and needs
   no RBAC and no `ca.crt`: OpenBao verifies the token itself
 - All Jobs use `ghcr.io/radoslavirha/homelab-provisioner` — single image with `influx` CLI, `bao` CLI, `mongosh`, `curl`, `jq`. **Pinned by digest**, see below
+- Not root: `runAsNonRoot`, no capabilities, no privilege escalation, seccomp `RuntimeDefault`. The user comes
+  from the image, so an image that runs as root does not start
 - Idempotent — safe to re-run on every sync
 
 ### Provisioner Helm chart
