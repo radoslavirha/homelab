@@ -104,3 +104,19 @@ ports:
     expose:
       default: true
     exposedPort: 27017
+  # The air conditioner calls the vendor's cloud on these two ports, and the router's DNS
+  # sends it here. Passed on unopened to its stand-in in Home Assistant, which holds the
+  # certificate: the unit speaks an old TLS without SNI.
+  # Routes: k8s-manifests/server1/home-assistant/IngressRouteTCP.yaml.
+  ac-tls:
+    port: 1813
+    protocol: TCP
+    expose:
+      default: true
+    exposedPort: 1813
+  ac-mqtt:
+    port: 1982
+    protocol: TCP
+    expose:
+      default: true
+    exposedPort: 1982

@@ -16,6 +16,10 @@
 # ── The first start needs a person ──────────────────────────────────────────
 # Until the owner account exists and the reverse proxy is trusted, every request
 # through Traefik gets a 400. The steps: docs/identity.md, "Home Assistant".
+#
+# ── The first sync needs values in OpenBao ──────────────────────────────────
+# Without them the sync stops before the pod exists: docs/secrets.md,
+# "server1/home-assistant".
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:

@@ -1,7 +1,13 @@
 ---
 # Home Assistant's configuration.yaml. The init container in Deployment.yaml copies it
-# to the volume in every new pod, over whatever is there. Only what the UI cannot set
-# belongs here; everything set in the UI lives on the volume.
+# to the volume in every new pod, over whatever is there. Devices belong here when their
+# integration reads YAML: a new volume then has them without a click. What only the UI can
+# set lives on the volume.
+#
+# ── This repository is public ───────────────────────────────────────────────
+# Nothing here tells which device it is: no brand, vendor, model, MAC or address. Such a
+# value is in OpenBao, ExternalSecret.yaml makes it an environment variable, and
+# `!env_var` reads it. That works for a value, for a key and for an integration's name.
 #
 # ── There is deliberately no `http:` block ──────────────────────────────────
 # Home Assistant takes an `http:` block over only once, as a trial of 5 minutes.
@@ -18,8 +24,10 @@ metadata:
     app.kubernetes.io/component: config
     app.kubernetes.io/part-of: home-assistant
   annotations:
-    # Wave 0: before the Deployment that reads it.
-    argocd.argoproj.io/sync-wave: "0"
+    # The Deployment's own wave, not an earlier one. Reloader restarts the pod as soon as
+    # this changes, and a pod of the OLD Deployment lacks the variables that a new
+    # `!env_var` names. Within a wave ArgoCD applies a ConfigMap before a Deployment.
+    argocd.argoproj.io/sync-wave: "2"
 data:
   configuration.yaml: |
     default_config:
@@ -42,3 +50,39 @@ data:
       roles:
         admin: home-assistant.admin
         user: home-assistant.user
+
+    # The air conditioner. Its integration reads this block at every start and puts it
+    # back over a change made in the UI.
+    !env_var AC_INTEGRATION :
+      - devices:
+          !env_var AC_MAC :
+            connection:
+              local:
+                host: !env_var AC_HOST
+            options:
+              name: AC
+              # On, every start of Home Assistant would send its last known state to the
+              # unit, over what somebody set with the remote meanwhile.
+              restore_states: false
+
+    # The only automation here, and it repairs a connection: household logic stays in
+    # Loxone. The unit is off the Wi-Fi while this pod restarts, because its stand-in for
+    # the cloud restarts too. It is normally back in seconds, but its integration gives up
+    # after about half a minute, and then only a reload finds the unit. On a new volume it
+    # cannot help, because climate.ac exists only after the unit was reached once: restart
+    # the pod then.
+    automation ac:
+      - id: ac_reconnect
+        alias: "AC: reconnect"
+        triggers:
+          - trigger: time_pattern
+            minutes: "/5"
+        conditions:
+          - condition: state
+            entity_id: climate.ac
+            state: unavailable
+            for: "00:05:00"
+        actions:
+          - action: homeassistant.reload_config_entry
+            target:
+              entity_id: climate.ac

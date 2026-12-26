@@ -38,7 +38,7 @@ Our own apps, and the components whose use here has a reason, a limit or a trap.
 | mealie-postgres | PostgreSQL backing Mealie, one replica inside the `mealie` namespace rather than a fleet-wide instance — a trial should not decide shared-database placement. Moving it later is a dump and a restore |
 | Open WebUI | The household assistant at `assistant.irha.cz` (apex tier), LAN only. General-purpose LLM chat front end and the future host for MCP tool servers and automations. Authentik OIDC only — the local login form is off and no local account was ever created (confidential client, roles `open-webui.admin`/`open-webui.user`; the first login bypasses role gating by design upstream). Model connections: the Ollama engine on server2, plus any cloud provider. Raw manifests, so the version is the image tag in the Deployment, not a `targetRevision` |
 | open-webui-postgres | PostgreSQL **with `pgvector`** backing Open WebUI, one replica inside the `open-webui` namespace. Holds the app schema *and* the RAG embeddings (`VECTOR_DB=pgvector`), so there is one datastore to back up rather than a second on-disk vector store. The app issues `CREATE EXTENSION vector` itself on first use. `fsGroup` is 999, not Mealie's 70 — this image is Debian-based, not Alpine |
-| Home Assistant | Translates device protocols that Loxone does not speak, at `homeassistant.server1.homelab.irha.cz`, LAN only. Loxone keeps control and automation, so none belong here. Authentik login through a custom integration, plus one local owner account as the way in without Authentik; [its first start needs a person](identity.md#home-assistant). Raw manifests, default SQLite. Pod network, not the host's: discovery by broadcast does not work, devices are added by address |
+| Home Assistant | Translates device protocols that Loxone does not speak, at `homeassistant.server1.homelab.irha.cz`, LAN only. Loxone keeps control and automation, so none belong here; the one there is only reconnects the air conditioner. Authentik login through a custom integration, plus one local owner account as the way in without Authentik; [its first start needs a person](identity.md#home-assistant). Raw manifests, default SQLite. Pod network, not the host's: discovery by broadcast does not work, devices are added by address. Devices come from git where their integration reads YAML; what would identify one [comes from OpenBao](secrets.md#server1home-assistant) |
 | Ollama | CPU-only LLM inference engine at `ollama.server2.homelab.irha.cz`. **No authentication of any kind** — the protection is a Traefik `ipAllowList` middleware pinned to server1's node address, so Open WebUI reaches it and a laptop does not. Models are pulled by hand via `kubectl exec`, deliberately: a PostSync Job pulling 5–20 GB is long and fragile. Idle cost is ~0 — the model unloads after five minutes |
 | Prometheus | Metrics database, fed by remote-write. It scrapes only itself |
 | Grafana | Observability dashboards; datasources: Prometheus, Loki, Tempo, InfluxDB2 (server1). Authentik OIDC only — local logins off (public client + PKCE, roles `grafana.admin`/`grafana.editor`/`grafana.reader`), and HTTP Basic is off on the API too, so a provisioning change reaches Grafana through a pod restart, driven by Reloader — see [break-glass](observability.md#break-glass-getting-in-when-authentik-is-down) |
@@ -102,6 +102,7 @@ the node IPs — what is defined in `ports:` is what the LAN can reach.
 | 27017 MongoDB | server1 | **TLS only**, terminated at Traefik against the cluster certificate; `mongod` itself is untouched. Compass connects with `?tls=true` |
 | 1883 MQTT | server1 | plaintext, authenticated |
 | 8883 MQTTS | server1 | TLS, same broker behind it |
+| 1813 and 1982, air conditioner | server1 | passed on unopened to Home Assistant, unauthenticated — see below |
 | 4317 OTLP gRPC | server3 | **TLS**, terminated at Traefik; unauthenticated |
 
 server2 opens 443 and 80 only. Its `ports:` block was removed on 2026-09-13 with the IoT estate —
@@ -113,6 +114,11 @@ over TLS with SNI — several ESPHome and Arduino MQTT clients cannot. Closing 1
 known would take the IoT estate offline. Authentication and ACLs are enforced on both
 (`EMQX_AUTHORIZATION__NO_MATCH: deny`), so the exposure on 1883 is the credential travelling in
 the clear inside the CONNECT packet, not unauthenticated access.
+
+The air conditioner leaves the Wi-Fi when nobody answers it in the name of the vendor's cloud. An integration in Home
+Assistant does, so the unit needs neither the internet nor an account. A record made by hand on the router sends the name
+the unit asks for to server1. It is not in git, like everything that would tell which unit it is: this repository is
+public. The answer holds nothing secret, and control goes the other way, from Home Assistant to the unit.
 
 OTLP gRPC is encrypted but still unauthenticated. Traefik terminates TLS against the cluster
 certificate and forwards plaintext h2c to `alloy-receiver` — gRPC without TLS *is* h2c, so the

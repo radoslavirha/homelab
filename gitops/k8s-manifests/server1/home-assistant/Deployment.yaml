@@ -8,6 +8,13 @@
 # renovate.json5. It does NOT see the version of the login integration
 # (AUTH_OIDC_VERSION): bump that by hand, together with its checksum.
 #
+# ── The air conditioner is not described here ───────────────────────────────
+# This repository is public, so what would tell which device it is comes from OpenBao
+# (ExternalSecret.yaml): its address, and the source and version of its two
+# integrations. One controls the unit. The other answers it in place of the vendor's
+# cloud, on the ports ac-tls and ac-mqtt: without an answer the unit leaves the Wi-Fi.
+# So the unit drops off whenever this pod restarts, and comes back with it.
+#
 # ── Access ──────────────────────────────────────────────────────────────────
 # LAN only. Login through Authentik, plus one local owner account as the way in when
 # Authentik is down or an update breaks the integration: docs/identity.md,
@@ -23,9 +30,9 @@ metadata:
     app.kubernetes.io/part-of: home-assistant
   annotations:
     argocd.argoproj.io/sync-wave: "2"
-    # Restart when the ConfigMap changes: the init container copies configuration.yaml,
-    # and Home Assistant reads it only at start. Reloader runs in opt-in mode; this
-    # annotation is the opt.
+    # Restart when the ConfigMap or the Secret changes: the init container copies
+    # configuration.yaml and installs the integrations, and Home Assistant reads both only
+    # at start. Reloader runs in opt-in mode; this annotation is the opt.
     reloader.stakater.com/auto: "true"
 spec:
   replicas: 1
@@ -54,31 +61,79 @@ spec:
       # Not privileged and no hostNetwork either: only device discovery by broadcast
       # would need the host's network, and devices are added by address.
       initContainers:
-        # Puts on the volume what git decides, anew in every pod: configuration.yaml and
-        # the login integration.
+        # Puts on the volume what git and OpenBao decide: configuration.yaml, the login
+        # integration and the two of the air conditioner.
         #
         # configuration.yaml is copied, not mounted into /config: Home Assistant restores
         # a backup by deleting everything there, and a mounted file cannot be deleted. The
         # restore would stop halfway, with the users and settings already gone.
         #
-        # The integration comes as the release zip, not the source archive: only the zip
-        # has the built stylesheet. GitHub unreachable, or a checksum that does not match:
-        # the pod does not start. Home Assistant then installs the integration's Python
-        # dependency from PyPI, also anew in every pod.
+        # The login integration comes as the release zip, not the source archive: only the
+        # zip has the built stylesheet. The other two have no such file, so they come as
+        # one folder of a git commit, whose hash is the check of the content.
+        #
+        # A version that is on the volume already is not downloaded again, so GitHub is
+        # needed only for a new one; then the pod waits for it. `.installed` holds the
+        # version. It lies inside the integration's folder and is written last: a restored
+        # backup or an interrupted copy brings no wrong one. The integrations' Python
+        # dependencies are different: Home Assistant installs them from PyPI in every pod.
+        #
+        # An empty volume also gets the stored setup of the cloud's stand-in, which has a
+        # form in the UI and no YAML. How that setup gets into OpenBao: docs/secrets.md.
+        # On a volume in use the file belongs to Home Assistant and is never touched.
         - name: prepare-config
-          # The same image as below: it has curl and unzip, and is on the node already.
+          # The same image as below: it has all the tools, and is on the node already.
           image: ghcr.io/home-assistant/home-assistant:2026.12.3
           command: ["/bin/sh", "-euc"]
           args:
             - |
               cp /configuration/configuration.yaml /config/configuration.yaml
-              curl -fsSL --retry 5 --retry-all-errors -o /tmp/auth_oidc.zip \
-                "https://github.com/christiaangoossens/hass-oidc-auth/releases/download/v${AUTH_OIDC_VERSION}/hass-oidc-auth.zip"
-              echo "${AUTH_OIDC_SHA256}  /tmp/auth_oidc.zip" | sha256sum -c -
-              target=/config/custom_components/auth_oidc
-              rm -rf "$target"
-              mkdir -p "$target"
-              unzip -q /tmp/auth_oidc.zip -d "$target"
+
+              components=/config/custom_components
+              mkdir -p "$components"
+              installed() { # <integration> <version>
+                [ "$(cat "$components/$1/.installed" 2>/dev/null)" = "$2" ] || return 1
+                echo "$1: $2 is on the volume, no download"
+              }
+              install() { # <integration> <version> <folder with its files>
+                rm -rf "${components:?}/$1"
+                cp -R "$3" "$components/$1"
+                echo "$2" > "$components/$1/.installed"
+                echo "$1: installed $2"
+              }
+
+              if ! installed auth_oidc "$AUTH_OIDC_SHA256"; then
+                curl -fsSL --retry 5 --retry-all-errors -o /tmp/auth_oidc.zip \
+                  "https://github.com/christiaangoossens/hass-oidc-auth/releases/download/v${AUTH_OIDC_VERSION}/hass-oidc-auth.zip"
+                echo "${AUTH_OIDC_SHA256}  /tmp/auth_oidc.zip" | sha256sum -c -
+                unzip -q /tmp/auth_oidc.zip -d /tmp/auth_oidc
+                install auth_oidc "$AUTH_OIDC_SHA256" /tmp/auth_oidc
+              fi
+
+              for source in "$AC_INTEGRATION_SOURCE" "$AC_CLOUD_SOURCE"; do
+                set -- $source # <repository> <commit> <folder>
+                name=$(basename "$3")
+                if ! installed "$name" "$2"; then
+                  git init -q "/tmp/$name"
+                  git -C "/tmp/$name" fetch -q --depth 1 "$1" "$2"
+                  git -C "/tmp/$name" checkout -q "$2" -- "$3"
+                  install "$name" "$2" "/tmp/$name/$3"
+                fi
+              done
+
+              entries=/config/.storage/core.config_entries
+              if [ ! -e "$entries" ] && [ "$AC_CLOUD_ENTRY" != "{}" ]; then
+                mkdir -p /config/.storage
+                # The version of the file the entry was read from. Home Assistant raises an
+                # older one to its own.
+                printf '%s' "$AC_CLOUD_ENTRY" | jq '{version: 1, minor_version: 5,
+                  key: "core.config_entries", data: {entries: [.]}}' > "$entries.new"
+                mv "$entries.new" "$entries"
+                echo "new volume: wrote the stored setup of the cloud's stand-in"
+              fi
+          envFrom:
+            - secretRef:
+                name: home-assistant-ac
           env:
             - name: AUTH_OIDC_VERSION
               value: "1.4.0"
@@ -103,6 +158,16 @@ spec:
             - name: http
               containerPort: 8123
               protocol: TCP
+            - name: ac-tls
+              containerPort: 1813
+              protocol: TCP
+            - name: ac-mqtt
+              containerPort: 1982
+              protocol: TCP
+          # configuration.yaml reads the AC_ values with `!env_var`.
+          envFrom:
+            - secretRef:
+                name: home-assistant-ac
           env:
             - name: TZ
               value: Europe/Prague
@@ -114,7 +179,7 @@ spec:
           # kubelet, without X-Forwarded-For, so they pass whether or not the reverse
           # proxy is trusted yet.
           startupProbe:
-            # The first start of a pod installs the integration's Python dependency, and
+            # The first start of a pod installs the integrations' Python dependencies, and
             # an update may migrate the recorder's database. 5s x 60 = 5 minutes.
             httpGet:
               path: /manifest.json

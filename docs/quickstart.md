@@ -348,6 +348,7 @@ server1 only:
 - `secret/server1/mongodb`
 - `secret/server1/mealie`
 - `secret/server1/open-webui`
+- `secret/server1/home-assistant`
 - `secret/server1/production/knowledge-base-api-github`
 - `secret/server1/production/knowledge-base-mcp-authentik`
 
