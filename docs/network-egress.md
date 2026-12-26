@@ -135,6 +135,9 @@ not even its own database**, and nothing on the LAN.
 - **Never add a new namespace to the list.** That removes the isolation instead of opening one path.
 - **Isolating an older namespace** means taking its name off the list. First record for a day what its pods
   connect to, and write the policies it needs.
+- **On the list does not mean open.** A chart can bring policies of its own: Longhorn's admit only its own pods, so
+  Alloy's scrape has
+  [a policy next to them](../gitops/k8s-manifests/server1/longhorn/NetworkPolicy.metrics.yaml), on all three clusters.
 - **On server3 the identity provider is the node itself**, so its rule names the entity `host` where server1's names an
   address. An address rule for the own node matches nothing on these clusters.
 

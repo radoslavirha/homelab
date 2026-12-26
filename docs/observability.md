@@ -117,6 +117,16 @@ Chart v4 split pod-log collection into `podLogsViaLoki` and `podLogsViaOpenTelem
 
 Chart v4 moved kube-state-metrics and node-exporter into the `telemetryServices` subchart, where every service defaults to `deploy: false`. Both are enabled in the shared base — `clusterMetrics` needs kube-state-metrics and `hostMetrics` needs node-exporter. `windows-exporter` stays off (all nodes are Talos Linux).
 
+### Services that opt in by annotation
+
+A Service with the annotation `prometheus.io/scrape: "true"` is scraped without any change to Alloy
+(`annotationAutodiscovery` in the [shared values](../gitops/helm-values/k8s-monitoring.yaml)). The annotation opens no
+network path. If a NetworkPolicy selects the target's pods, it must admit `alloy-receiver` from `monitoring` on the metrics
+port. If it does not, the scrape is dropped, no alert fires, and only `up == 0` in Prometheus shows it.
+
+A chart can bring such a policy without being asked, also with an upgrade. Longhorn's does, so each cluster has a
+[NetworkPolicy.metrics.yaml](../gitops/k8s-manifests/server1/longhorn/NetworkPolicy.metrics.yaml) that opens the port.
+
 ### Metric allow-lists
 
 Each `clusterMetrics` scrape target is filtered by the chart's built-in allow-list (`useDefaultAllowList: true`, the default). Extend it with `metricsTuning.includeMetrics` — the chart **concatenates** the default list and the additions, so nothing already collected is dropped. Replacing `useDefaultAllowList` instead is the risky path and is not used here.
@@ -281,15 +291,14 @@ Every published dashboard for these five failed one of the checks above, and pat
 
 ### Conditions that are permanent, not incidents
 
-Five panels read alarming and are reporting the truth about a deliberate (or at least known) configuration. Documented so nobody debugs them twice:
+Four panels read alarming and are reporting the truth about a deliberate (or at least known) configuration. Documented so nobody debugs them twice:
 
 - **"Disk space allocated" sits near or above 100% on busy volumes, and that is not a full disk.** `longhorn_volume_actual_size_bytes` counts blocks allocated, not bytes in use. Longhorn thin-provisions and never releases a block once written unless a filesystem-trim job runs, and snapshots count toward it, so any write-churning volume ratchets up and stays there — it can exceed 100% because snapshot and metadata overhead sits outside the nominal capacity. Measured 2026-08-14: EMQX 100.2% allocated against **7.7% filesystem used**, Prometheus 94.7% against **27.0%**. The panel that answers "is this volume filling up" is **Filesystem used**, from `kubelet_volume_stats_*`. Note the two cannot share a legend — the kubelet labels are `namespace` / `persistentvolumeclaim`, Longhorn's are `pvc_namespace` / `pvc`.
-- **Degraded volumes is non-zero on every cluster, and Healthy volumes reads 0.** The `longhorn` StorageClass requests `numberOfReplicas: "3"` while each cluster is a single node, so exactly one replica can ever be scheduled and every volume sits at `robustness: degraded` forever. `defaultSettings.defaultReplicaCount: 1` does **not** fix this — the StorageClass is rendered from the chart's `persistence.*` keys, and a parameter set there wins over the global default setting. [iac/clusters/helm-values/longhorn.yaml](../iac/clusters/helm-values/longhorn.yaml) now carries `persistence.defaultClassReplicaCount: 1`; it takes effect on `terraform apply` per cluster, and volumes that already exist additionally need `spec.numberOfReplicas` patched, since the StorageClass only governs new ones.
-- **Volumes with no backup equals the volume count.** `backupTarget` is empty, so `longhorn_backup_*` does not exist at all. The panel starts telling the truth the moment a backup target is configured.
+- **Volumes with no backup equals the volume count.** `backupTarget` is empty, so `longhorn_volume_last_backup_at` is 0 for every volume. The panel starts telling the truth the moment a backup target is configured.
 - **Hubble flow panels have no namespace dimension.** The counters are aggregate-only by design; adding `sourceContext=namespace;destinationContext=namespace` would cost roughly namespace × namespace series per handler per cluster.
 - **The Telemetry row is blank for server1 and server2.** Loki and Tempo run on server3 only. The panels are still cluster-filtered so they stay correct if that ever changes.
 
-The `longhorn_*_usage_millicpu` / `_memory_usage_bytes` families are absent for a different reason: Longhorn derives them from the Kubernetes metrics API, and no metrics-server is deployed on any cluster (`v1beta1.metrics.k8s.io` does not resolve). Container CPU and memory for those same pods are already available from cadvisor via the Kubernetes dashboards, so no panel here depends on them.
+The `longhorn_*_usage_millicpu` / `_memory_usage_bytes` families are absent: Longhorn derives them from the Kubernetes metrics API, and no metrics-server is deployed on any cluster (`v1beta1.metrics.k8s.io` does not resolve). Container CPU and memory for those same pods are already available from cadvisor via the Kubernetes dashboards, so no panel here depends on them.
 
 ## Grafana access
 
