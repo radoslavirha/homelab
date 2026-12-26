@@ -563,7 +563,7 @@ first copy, [restart the pod](#the-first-arrival-of-a-secret). More: [identity.m
 
 **Required before:** household stage (`RootHousehold.yaml` applied / first sync of the Home Assistant ApplicationSet)
 
-What would tell which air conditioner it is. None of it is a password, but this repository is public. All six keys must
+What would tell which air conditioner it is. None of it is a password, but this repository is public. Every key below must
 exist: with one missing, ArgoCD stops the sync before it touches the running Home Assistant.
 
 ```bash
@@ -593,9 +593,12 @@ no YAML). From then on a new volume starts with it. Copy it again after a change
 
 ```bash
 kubectl --context admin@server1 -n home-assistant exec deploy/home-assistant -c home-assistant -- sh -c \
-  'jq -c --arg name "$(basename "$AC_CLOUD_SOURCE")" ".data.entries[] | select(.domain == \$name)" /config/.storage/core.config_entries' > entry.json
-bao kv patch secret/server1/home-assistant ac-cloud-entry=@entry.json && rm entry.json
+  'jq -c --arg name "$(basename "$AC_CLOUD_SOURCE")" ".data.entries[] | select(.domain == \$name)" /config/.storage/core.config_entries' > entry.json &&
+  [ -s entry.json ] &&
+  bao kv patch secret/server1/home-assistant ac-cloud-entry=@entry.json && rm entry.json
 ```
+
+Nothing is stored when the integration is not set up yet.
 
 **An upgrade of either integration is a new commit hash here,** with `bao kv patch`. Every change to this path restarts
 Home Assistant [within the hour](#picking-up-a-rotated-secret), and the unit is off the Wi-Fi until it runs again.

@@ -50,8 +50,8 @@ providers:
     statusAddress:
       ip: "192.168.1.201"
 
-# No `ports:` block. server1's Traefik opens 1883/8883/27017 and UDP 4000/4001 for the
-# IoT estate; server2's entire IoT estate was removed on 2026-09-13, so every one of those
-# entrypoints routed to nothing. The IngressRouteTCP objects that backed them went with it.
+# No `ports:` block. server1's Traefik opens extra ports for its IoT estate. server2's
+# entire IoT estate was removed on 2026-09-13, so every such entrypoint here routed to
+# nothing. The IngressRouteTCP objects that backed them went with it.
 # If server2 ever needs a TCP/UDP entrypoint again, copy the block from
 # gitops/helm-values/server1/traefik.yaml and read the hostNetwork note there first.

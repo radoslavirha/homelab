@@ -125,8 +125,8 @@ spec:
               if [ ! -e "$entries" ] && [ "$AC_CLOUD_ENTRY" != "{}" ]; then
                 mkdir -p /config/.storage
                 # The version of the file the entry was read from. Home Assistant raises an
-                # older one to its own.
-                printf '%s' "$AC_CLOUD_ENTRY" | jq '{version: 1, minor_version: 5,
+                # older one to its own. `-e`: an empty value stops the pod, as a broken one does.
+                printf '%s' "$AC_CLOUD_ENTRY" | jq -e '{version: 1, minor_version: 5,
                   key: "core.config_entries", data: {entries: [.]}}' > "$entries.new"
                 mv "$entries.new" "$entries"
                 echo "new volume: wrote the stored setup of the cloud's stand-in"
