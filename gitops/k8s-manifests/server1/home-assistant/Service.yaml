@@ -1,5 +1,6 @@
 ---
-# What HTTPRoute.yaml sends homeassistant.server1.homelab.irha.cz to.
+# What HTTPRoute.yaml sends homeassistant.server1.homelab.irha.cz to, and
+# IngressRouteTCP.yaml the two ports of the air conditioner.
 apiVersion: v1
 kind: Service
 metadata:
@@ -19,4 +20,12 @@ spec:
     - name: http
       port: 8123
       targetPort: http
+      protocol: TCP
+    - name: ac-tls
+      port: 1813
+      targetPort: ac-tls
+      protocol: TCP
+    - name: ac-mqtt
+      port: 1982
+      targetPort: ac-mqtt
       protocol: TCP

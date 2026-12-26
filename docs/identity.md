@@ -638,9 +638,10 @@ and version of the integration, and only a new pod takes them from git again. Ar
 
 ### First start
 
-Once per volume. Home Assistant accepts no login, Authentik's included, before a first local account exists, and it
-answers every request through Traefik with 400 until Traefik is trusted. That 400 also keeps the rest of the LAN from
-creating the owner account first.
+Once per volume. The login configuration and the air conditioner come from git and OpenBao by themselves; the steps below
+are what only a person can do. Home Assistant accepts no login, Authentik's included, before a first local account
+exists, and it answers every request through Traefik with 400 until Traefik is trusted. That 400 also keeps the rest of
+the LAN from creating the owner account first.
 
 1. Go around Traefik, and create the owner account at `http://localhost:8123`:
 

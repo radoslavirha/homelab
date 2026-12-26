@@ -20,6 +20,7 @@ For infrastructure/deployment details see `AGENTS.md` and `docs/provisioning.md`
 | Device                | IP                                 | Role                                                                                                   |
 |-----------------------|------------------------------------|--------------------------------------------------------------------------------------------------------|
 | **Loxone Miniserver** | local network (IP not stored here) | Smart home controller — communicates via MQTT through EMQX. Sends state, receives device notifications |
+| **Air conditioner**   | local network (IP not stored here) | Controlled from Home Assistant over the LAN, without the vendor's cloud                                |
 
 Loxone is the only physical IoT controller. It talks to MiOT Bridge over MQTT (and REST); the bridge has no UDP transport.
 

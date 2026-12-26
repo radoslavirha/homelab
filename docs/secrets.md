@@ -40,6 +40,7 @@ use `bao kv patch`.
 | `secret/server1/production/knowledge-base-mcp-authentik` | `client-secret` | first sync of knowledge-base-mcp (the MCP server) | server1 |
 | `secret/<cluster>/mealie` | `postgres-password`, `oidc-client-secret` | household stage | server1 |
 | `secret/server1/open-webui` | `postgres-password`, `webui-secret-key`, `oauth-client-secret` | household stage | server1 |
+| `secret/server1/home-assistant` | `ac-mac`, `ac-host`, `ac-integration`, `ac-integration-source`, `ac-cloud-source`, `ac-cloud-entry` | household stage | server1 |
 | `secret/otel-gateway/auth-token` | `token` | observability stage | server1, server2 |
 | `secret/<cluster>/influxdb2-grafana` | `token` | *provisioned at runtime* | server1 |
 
@@ -555,6 +556,52 @@ read -rs S && bao kv patch secret/server1/open-webui oauth-client-secret="$S"; u
 `patch`, **not** `put`: `put` would drop the two keys above, and with them the database login. Until the key exists the
 ExternalSecret `open-webui-oidc` reports `SecretSyncedError`; it is separate from the other one for that reason. After the
 first copy, [restart the pod](#the-first-arrival-of-a-secret). More: [identity.md](identity.md#open-webui).
+
+---
+
+## server1/home-assistant
+
+**Required before:** household stage (`RootHousehold.yaml` applied / first sync of the Home Assistant ApplicationSet)
+
+What would tell which air conditioner it is. None of it is a password, but this repository is public. Every key below must
+exist: with one missing, ArgoCD stops the sync before it touches the running Home Assistant.
+
+```bash
+bao kv put secret/server1/home-assistant \
+  ac-mac=<mac> \
+  ac-host=<ip-address> \
+  ac-integration=<name> \
+  ac-integration-source='<repository> <commit> <folder>' \
+  ac-cloud-source='<repository> <commit> <folder>' \
+  ac-cloud-entry='{}'
+
+# Verify — keys only
+bao kv get -format=json secret/server1/home-assistant | jq '.data.data | keys'
+```
+
+| Key | Holds |
+|---|---|
+| `ac-mac` | MAC of the unit, lower case, no separators |
+| `ac-host` | its address on the LAN |
+| `ac-integration` | name of the Home Assistant integration that controls it, as in `configuration.yaml` |
+| `ac-integration-source` | where that integration comes from: git repository, full commit hash and folder, separated by spaces |
+| `ac-cloud-source` | the same for the integration that answers the unit in place of the vendor's cloud |
+| `ac-cloud-entry` | that second integration's stored setup, for an empty volume. `{}` until it exists |
+
+**`ac-cloud-entry` is filled once,** after the second integration was set up by hand in Home Assistant (it has a form and
+no YAML). From then on a new volume starts with it. Copy it again after a change in the form:
+
+```bash
+kubectl --context admin@server1 -n home-assistant exec deploy/home-assistant -c home-assistant -- sh -c \
+  'jq -c --arg name "$(basename "$AC_CLOUD_SOURCE")" ".data.entries[] | select(.domain == \$name)" /config/.storage/core.config_entries' > entry.json &&
+  [ -s entry.json ] &&
+  bao kv patch secret/server1/home-assistant ac-cloud-entry=@entry.json && rm entry.json
+```
+
+Nothing is stored when the integration is not set up yet.
+
+**An upgrade of either integration is a new commit hash here,** with `bao kv patch`. Every change to this path restarts
+Home Assistant [within the hour](#picking-up-a-rotated-secret), and the unit is off the Wi-Fi until it runs again.
 
 ---
 

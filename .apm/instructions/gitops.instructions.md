@@ -32,11 +32,14 @@ applyTo: "gitops/argocd-manifests/**,gitops/k8s-manifests/**,gitops/helm-values/
 - **Traefik `:8080` stays.** Under `hostNetwork` + `externalIPs` the kubelet cannot probe `:80`;
   removing `:8080` took server2's ingress down. The socket answering `404` is by design — assert `404`,
   not a closed port.
-- server1's Traefik exposes `1883`/`8883`/`27017` for the IoT estate. server2's has deliberately **no**
+- server1's Traefik exposes `1883`/`8883`/`27017`/`1813`/`1982` for the IoT estate. server2's has deliberately **no**
   `ports:` block — read the comment in the file before adding one.
 
 ## Raw manifests (`gitops/k8s-manifests/<cluster>/<app>/`)
 
+- **This repository is public: nothing here identifies a household device.** No brand, vendor, model, MAC or address, and
+  not in a comment, doc, commit or pull request either. Say "air conditioner". The values come from OpenBao, as in
+  `server1/home-assistant/`.
 - **App credentials are never here.** The `app` chart's ExternalSecret renders them into the config
   file. `qr-manager-api/sandbox/` is intentionally empty (see its README).
 - Mealie's and Open WebUI's `ExternalSecret.oidc.yaml` read an Authentik client secret copied into

@@ -1,7 +1,8 @@
 ---
-# Home Assistant's /config: everything set up in the UI (users, integrations,
-# devices, the trust in the reverse proxy) and the recorder's SQLite database.
-# Losing it means setting Home Assistant up again from the first start.
+# Home Assistant's /config: everything set up in the UI (users, integrations, the trust
+# in the reverse proxy) and the recorder's SQLite database. Losing it means doing the
+# first start again (docs/identity.md, "Home Assistant") and losing the history. The air
+# conditioner comes back by itself, from git and OpenBao.
 #
 # A standalone PVC on a Deployment, which is what pins Deployment.yaml to
 # `strategy: Recreate`: ReadWriteOnce, and SQLite has a single writer.
