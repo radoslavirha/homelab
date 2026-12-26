@@ -1,0 +1,30 @@
+# Lets Alloy scrape longhorn-manager's metrics, the only signal for a degraded or faulted volume.
+#
+# Longhorn's chart brings a NetworkPolicy per component (`networkPolicies.restrictInternalTraffic`, on by
+# default, also when `networkPolicies.enabled` is false). Its `longhorn-manager` admits Longhorn's own pods
+# only, so the scrape was dropped. The chart has no value that opens a single port, and turning that one off
+# removes all six policies. Policies add up: this one opens 9500 to one more pod and leaves Longhorn's alone.
+#
+# The same file on every cluster.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-metrics
+  namespace: longhorn-system
+spec:
+  podSelector:
+    matchLabels:
+      app: longhorn-manager
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: alloy-receiver
+      ports:
+        - protocol: TCP
+          port: 9500
